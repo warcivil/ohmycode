@@ -5,7 +5,7 @@ on:
       run_id:
         description: Successful OhMyCode Windows build run ID
         required: true
-        default: "44395047930"
+        default: "47422178970"
   push:
     branches: [focus-release]
     paths: [".github/workflows/ohmycode-publish.yml"]
@@ -21,7 +21,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      BUILD_RUN: ${{ inputs.run_id || '44395047930' }}
+      BUILD_RUN: ${{ inputs.run_id || '47422178970' }}
     steps:
       - name: Verify build provenance and download artifact
         run: |
@@ -59,7 +59,7 @@ jobs:
       - name: Publish immutable release assets
         run: |
           set -euo pipefail
-          printf '%s\n' 'Исправлены прокрутка длинных диалогов и возврат курсора после выбора модели. Установка и запуск сервера проверены на Windows.' > notes.txt
+          printf '%s\n' 'Новые модели LAMA автоматически появляются в списке выбора. Установка и запуск сервера проверены на Windows.' > notes.txt
           tag_sha=$(gh api "repos/$GH_REPO/git/ref/tags/ohmycode-$BUILD_VERSION" --jq '.object.sha')
           test "$tag_sha" = "$BUILD_SHA"
           # The Git tag already identifies the verified build; release creation must not retarget it.

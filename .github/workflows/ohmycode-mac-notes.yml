@@ -13,8 +13,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      BUILD_RUN: '44395047937'
-      TAG: ohmycode-2.0.24-ohmycode.33-experimental
+      BUILD_RUN: '47422179047'
+      TAG: ohmycode-2.0.24-ohmycode.34-experimental
     steps:
       - name: Verify source and download signed builds
         run: |
@@ -31,7 +31,7 @@ jobs:
       - name: Publish experimental downloads
         run: |
           set -euo pipefail
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --prerelease --title "OhMyCode 2.0.24-ohmycode.33 — experimental macOS" --notes 'Исправлены прокрутка и возврат курсора в диалогах. Intel — проверены подпись и запуск ядра. Для Apple Silicon проверены архитектура и подпись. Запуск на M-чипе ещё не проверен. Подпись ad-hoc, без нотариализации Apple.'
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --prerelease --title "OhMyCode 2.0.24-ohmycode.34 — experimental macOS" --notes 'Новые модели LAMA автоматически появляются в списке выбора. Intel — проверены подпись и запуск ядра. Для Apple Silicon проверены архитектура и подпись. Запуск на M-чипе ещё не проверен. Подпись ad-hoc, без нотариализации Apple.'
           for f in assets/*/*; do
             name=$(basename "$f")
             if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq "$name"; then
