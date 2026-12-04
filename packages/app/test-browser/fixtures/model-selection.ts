@@ -496,3 +496,19 @@ test.each([1, -1] as const)("cycles %p from outside recents to the correct end a
   local.model.cycle(direction)
   expect(local.model.current()?.id).toBe(direction === 1 ? "b" : "c")
 })
+
+test("new LAMA catalog entries appear automatically and keep manual visibility preferences", () => {
+  const f = fixture({ session: durable("b") })
+  const { local } = f.mount()
+  const providerID = "ohmylama"
+  const entry = { ...f.state.models[0], id: "minimax-m4", modelID: "minimax-m4", providerID, time: { released: 0 } }
+  const key = { providerID, modelID: entry.id }
+  f.set("providers", (items) => [...items, { ...items[0], id: providerID }])
+  f.set("models", (items) => [...items, entry])
+  expect(local.model.list().some((m) => m.provider.id === providerID && m.id === entry.id)).toBe(true)
+  expect(local.model.visible(key)).toBe(true)
+  local.model.setVisibility(key, false)
+  f.set("models", (items) => items.map((item) => ({ ...item })))
+  expect(local.model.visible(key)).toBe(false)
+  expect(local.model.current()?.id).toBe("b")
+})

@@ -109,6 +109,9 @@ const createModelsController = (directory: Accessor<string | undefined>) => {
 
     if (state === "show") return true
 
+    // LAMA already publishes a curated catalog; its entries may have no release timestamp.
+    if (model.providerID === "ohmylama") return true
+
     if (latestSet().has(key)) return true
 
     // Models without a parseable release date stay visible.
