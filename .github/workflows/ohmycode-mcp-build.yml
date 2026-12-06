@@ -89,9 +89,13 @@ jobs:
       - uses: ./.github/actions/setup-bun
       - name: Build Linux desktop and CLI
         run: bun run build:ohmycode
+      - name: Install Linux packaging tools
+        run: sudo apt-get update -qq && sudo apt-get install -y libarchive-tools fakeroot rpm zstd
       - name: Package Debian and Arch installations
         working-directory: packages/desktop
-        run: bun run package:linux -- --x64 --linux deb pacman --publish never
+        run: |
+          set -o pipefail
+          bun run package:linux -- --x64 --linux deb pacman --publish never 2>&1 | tee /tmp/packages.log || { tail -c 5000 /tmp/packages.log | while IFS= read -r line; do echo "::error::$line"; done; exit 1; }
       - name: Check packages and record checksums
         working-directory: packages/desktop/dist
         run: |
