@@ -27,4 +27,4 @@ jobs:
         run: |
           set -euo pipefail
           tag=ohmycode-2.0.24-ohmycode.35-experimental
-          gh release create "$tag" arm/*.dmg arm/*.zip arm/*.txt intel/*.dmg intel/*.zip intel/*.txt linux/*.deb linux/*.pacman linux/*.txt --target "$GITHUB_SHA" --prerelease --title "OhMyCode 2.0.24-ohmycode.35" --notes "Добавление MCP-серверов в настройках. Сборки macOS экспериментальные, с подписью ad-hoc."
+          gh release create "$tag" arm/*.dmg arm/*.zip arm/*.txt intel/*.dmg intel/*.zip intel/*.txt linux/*.deb linux/*.pacman linux/*.txt --verify-tag --prerelease --title "OhMyCode 2.0.24-ohmycode.35" --notes "Добавление MCP-серверов в настройках. Сборки macOS экспериментальные, с подписью ad-hoc." 2>publish-error || { cat publish-error; while IFS= read -r line; do echo "::error::$line"; done < publish-error; exit 1; }
