@@ -1,0 +1,30 @@
+name: Publish OhMyCode 35 packages
+on:
+  push:
+    branches: [mcp-desktop-build]
+    paths: [.github/workflows/ohmycode-mcp-release.yml]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Fetch and verify packages
+        run: |
+          set -euo pipefail
+          for spec in '47666300693 ohmycode-linux-x64 linux 6b730dd5c0' '47665846247 ohmycode-macos-test-x64 intel 3e52c28c54' '47665846247 ohmycode-macos-test-arm64 arm 3e52c28c54'; do
+            read -r run artifact dir rev <<< "$spec"
+            sha=$(gh api "repos/$GH_REPO/actions/runs/$run" --jq .head_sha)
+            [[ "$sha" == "$rev"* ]]
+            gh run download "$run" -n "$artifact" -D "$dir"
+            (cd "$dir" && sha256sum -c SHA256SUMS*.txt)
+          done
+      - name: Publish verified packages
+        run: |
+          set -euo pipefail
+          tag=ohmycode-2.0.24-ohmycode.35-experimental
+          gh release create "$tag" arm/*.dmg arm/*.zip arm/*.txt intel/*.dmg intel/*.zip intel/*.txt linux/*.deb linux/*.pacman linux/*.txt --target "$GITHUB_SHA" --prerelease --title "OhMyCode 2.0.24-ohmycode.35" --notes "Добавление MCP-серверов в настройках. Сборки macOS экспериментальные, с подписью ad-hoc."
