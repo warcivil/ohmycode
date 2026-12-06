@@ -333,13 +333,25 @@ export const layer = (options?: Options) =>
           const filepath = (yield* Effect.filter(candidates, fs.isFile)).at(-1) ?? path.join(directory, "opencode.jsonc")
           const text = (yield* fs.readFileStringSafe(filepath)) ?? "{}\n"
           const updated = yield* Effect.try({
-            try: () =>
-              applyEdits(
-                text,
-                modify(text, ["shell"], patch.shell ?? undefined, {
-                  formattingOptions: { tabSize: 2, insertSpaces: true },
-                }),
-              ),
+            try: () => {
+              const formatting = { formattingOptions: { tabSize: 2, insertSpaces: true } }
+              let result = text
+              if (patch.addMcp) {
+                const { name, config } = patch.addMcp
+                const errors: ParseError[] = []
+                const document = parse(text, errors, { allowTrailingComma: true })
+                if (errors.length || !document || Array.isArray(document) || typeof document !== "object")
+                  throw new Error("Invalid configuration document")
+                if (!/^[a-zA-Z0-9_-]+$/.test(name) || name in Object.prototype)
+                  throw new Error("Invalid MCP server name")
+                if (Object.hasOwn(document.mcp?.servers ?? {}, name) || Object.hasOwn(document.mcp ?? {}, name))
+                  throw new Error("MCP server already exists")
+                result = applyEdits(result, modify(result, ["mcp", "servers", name], config, formatting))
+              }
+              if (patch.shell !== undefined)
+                result = applyEdits(result, modify(result, ["shell"], patch.shell ?? undefined, formatting))
+              return result
+            },
             catch: (cause) => new FSUtil.FileSystemError({ method: "config.update", cause }),
           })
           yield* fs.writeWithDirs(filepath, updated.endsWith("\n") ? updated : `${updated}\n`)

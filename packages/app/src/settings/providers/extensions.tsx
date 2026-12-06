@@ -1,4 +1,7 @@
-import { Component, For, createEffect, createMemo, createResource } from "solid-js"
+import { Button } from "@opencode/ui/button"
+import { useDialog } from "@opencode/ui/context/dialog"
+import { AddMcpDialog } from "./mcp-add"
+import { Component, For, onCleanup, createEffect, createMemo, createResource } from "solid-js"
 import { Icon } from "@opencode/ui/icon"
 import { Switch } from "@opencode/ui/switch"
 import { Tabs } from "@opencode/ui/tabs"
@@ -26,6 +29,7 @@ export const SettingsExtensions: Component<{
   onSubtab: (value: SettingsView["subtab"]) => void
 }> = (props) => {
   const language = useLanguage()
+  const dialog = useDialog()
   const serverSdk = useServerSDK()
   const data = useData()
 
@@ -34,6 +38,9 @@ export const SettingsExtensions: Component<{
     () => serverSdk.api.mcp.list().then((result) => result.data),
     { initialValue: [] },
   )
+
+  onCleanup(serverSdk.event.on("config.updated", () => void refetchMcp()))
+  onCleanup(serverSdk.event.on("mcp.status.changed", () => void refetchMcp()))
 
   const toggleMcp = useMcpToggle(() => undefined, refetchMcp)
 
@@ -95,9 +102,13 @@ export const SettingsExtensions: Component<{
                 <span class="settings-extension-heading text-13-medium">
                   {language.t("settings.extensions.availableAll")}
                 </span>
-                <span class="text-13-regular text-v2-text-text-muted">
-                  {language.t("settings.extensions.manageConfig")}
-                </span>
+                <Button
+                  variant="outline"
+                  disabled={serverSdk.connection.status() !== "connected"}
+                  onClick={() => dialog.show(() => <AddMcpDialog />)}
+                >
+                  {language.t("mcp.add.title")}
+                </Button>
               </div>
               <SettingsList variant="catalog">
                 <For each={mcps()}>

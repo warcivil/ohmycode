@@ -13780,9 +13780,31 @@
                 "type": "null"
               }
             ]
+          },
+          "addMcp": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "config": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Mcp.LocalConfigEncoded"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Mcp.RemoteConfigEncoded"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "config"
+            ],
+            "additionalProperties": false
           }
         },
-        "required": ["shell"],
         "additionalProperties": false
       },
       "Config.Plugin.EntryEncoded": {

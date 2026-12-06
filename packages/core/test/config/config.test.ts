@@ -88,6 +88,32 @@ const provider = {
 }
 
 describe("Config", () => {
+  it.live("adds MCP servers to global JSONC without changing existing settings or replacing a duplicate", () =>
+    Effect.gen(function* () {
+      const tmp = yield* Effect.acquireDisposable(Effect.promise(() => tmpdir()))
+      const directory = path.join(tmp.path, "global")
+      const file = path.join(directory, "opencode.jsonc")
+      yield* Effect.promise(async () => {
+        await fs.mkdir(directory)
+        await fs.writeFile(file, '{\n// retained\n"shell":"bash"\n}')
+      })
+      yield* Effect.gen(function* () {
+        const config = yield* Config.Service
+        const local = { name: "local", config: { type: "local" as const, command: ["node", "a b.js"] } }
+        const remote = { name: "docs", config: { type: "remote" as const, url: "https://example.com/mcp" } }
+        yield* config.update!({ addMcp: local })
+        yield* config.update!({ addMcp: remote })
+        expect(yield* Effect.flip(config.update!({ addMcp: local }))).toBeDefined()
+        const text = yield* Effect.promise(() => fs.readFile(file, "utf8"))
+        expect(text).toContain("// retained")
+        expect(JSON.parse(text.replace("// retained", ""))).toEqual({
+          shell: "bash",
+          mcp: { servers: { local: local.config, docs: remote.config } },
+        })
+      }).pipe(Effect.provide(testLayer(tmp.path, directory)))
+    }),
+  )
+
   it.live("excludes home-level claude and agents directories when global is disabled", () =>
     Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
       Effect.flatMap((tmp) => {
