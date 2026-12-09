@@ -10,6 +10,7 @@ const Amount = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))
 const Prices = Schema.Struct({
   unit: Schema.Literal("USD/1M tokens"),
   usd_rub_rate: Schema.Finite.check(Schema.isGreaterThan(0)),
+  request_prices_rub: Schema.optional(Schema.Record(Schema.String, Amount)),
   prices: Schema.Record(Schema.String, Schema.Array(Amount)),
 })
 
@@ -23,6 +24,7 @@ const Health = Schema.Struct({
 const Status = Schema.Struct({ models: Schema.Record(Schema.String, Health) })
 
 export function lamaPrice(prices: typeof Prices.Type | undefined, model: string) {
+  if (prices?.request_prices_rub?.[model] != null) return undefined
   const key = Object.keys(prices?.prices ?? {})
     .sort((a, b) => b.length - a.length)
     .find((prefix) => model.startsWith(prefix))

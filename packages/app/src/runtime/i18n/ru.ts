@@ -70,6 +70,7 @@ export const dict = {
   "lama.cacheWriteHour": "Запись кэша · 1 час",
   "lama.pricesUnavailable": "Цены недоступны",
   "lama.priceUnit": "Цены API за 1 млн токенов",
+  "lama.priceRequest": "{{price}} / запрос",
   "lama.priceSummary": "Вход {{input}} · Выход {{output}} / 1 млн",
 
   "provider.connect.models.title": "LAMA подключена",

@@ -44,7 +44,7 @@ export function lamaModels(remote?: LamaCatalog): Model.Info[] {
         settings: { reasoningEffort: effort },
       })),
       limit: { ...item.limits },
-      cost: [
+      cost: item.pricing.unit === "request" ? [] : [
         {
           input: Money.USDPerMillionTokens.make(item.pricing.input),
           output: Money.USDPerMillionTokens.make(item.pricing.output),
@@ -96,7 +96,7 @@ export const LamaPlugin = define({
   id: "ohmycode.provider.lama",
   effect: Effect.fn(function* (ctx) {
     const credentials = yield* Credential.Service
-    const discovery = createLamaDiscovery(path.join(Path.cache, "lama-models-v1.json"))
+    const discovery = createLamaDiscovery(path.join(Path.cache, "lama-models-v2.json"))
     const cached = yield* Effect.promise(() => discovery.read())
     const inventory = { models: mergeLamaModels(lamaModels(), cached), revision: cached?.revision }
     const semaphore = Semaphore.makeUnsafe(1)

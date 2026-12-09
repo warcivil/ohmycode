@@ -3,6 +3,7 @@
 }
 
 [data-popper-positioner]:has([data-component="tooltip-v2"]) {
+  pointer-events: none;
   z-index: 1000;
 }
 

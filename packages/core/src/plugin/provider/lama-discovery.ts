@@ -18,14 +18,14 @@ const definition = Schema.Struct({
   }),
   files: Schema.Struct({ text: Schema.Literals(["tools", "unsupported"]), native: Schema.Array(modality) }),
   limits: Schema.Struct({ context: positive, output: positive, input: Schema.optional(positive) }),
-  pricing: Schema.Struct({
+  pricing: Schema.Union([Schema.Struct({
     currency: Schema.Literal("USD"),
     unit: Schema.Literal("million_tokens"),
     input: price,
     output: price,
     cache_read: price,
     cache_write: price,
-  }),
+  }), Schema.Struct({ currency: Schema.Literal("RUB"), unit: Schema.Literal("request"), amount: price })]),
 })
 
 const envelope = Schema.Struct({
@@ -61,11 +61,11 @@ export function createLamaDiscovery(file: string, endpoint = "https://ohmylama.r
     async refresh(options?: { force?: boolean }) {
       const response = await fetch(endpoint, {
         cache: options?.force ? "no-store" : undefined,
-        headers: options?.force
+        headers: { Accept: "application/vnd.ohmylama.desktop+json;version=2", ...(options?.force
           ? { "Cache-Control": "no-cache", Pragma: "no-cache" }
           : state.revision
             ? { "If-None-Match": `"${state.revision}"` }
-            : {},
+            : {}) },
         signal: AbortSignal.timeout(5000),
       })
       if (response.status === 304) return

@@ -35,3 +35,14 @@ test("LAMA health distinguishes failures, slow responses and expired checks", ()
 
   for (const [input, output] of rows) expect(lamaStatus(input)).toBe(output)
 })
+
+test("fixed request prices never inherit token or cache prices from a prefix", () => {
+  const prices = {
+    unit: "USD/1M tokens" as const,
+    usd_rub_rate: 88,
+    prices: { "glm-5.3-flash": [0.2, 1, 0.02] },
+    request_prices_rub: { "glm-5.3-flash-uncensored": 0.23 },
+  }
+  expect(lamaPrice(prices, "glm-5.3-flash-uncensored")).toBeUndefined()
+  expect(lamaPrice(prices, "glm-5.3-flash")).toEqual([0.2, 1, 0.02])
+})

@@ -4,7 +4,7 @@ run-name: OhMyCode prod Windows x64 — ${{ github.ref_name }}
 on:
   workflow_dispatch:
   push:
-    branches: [focus-release]
+    branches: [request-price]
     paths:
       - ".github/workflows/ohmycode-search-release.yml"
       - ".github/actions/setup-bun/**"
@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 60
     env:
       OHMYCODE_BUILD_CHANNEL: prod
-      OHMYCODE_BUILD_VERSION: 2.0.24-ohmycode.34
+      OHMYCODE_BUILD_VERSION: 2.0.24-ohmycode.36
       OPENCODE_CHANNEL: prod
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
       NODE_OPTIONS: --max-old-space-size=6144
@@ -118,4 +118,4 @@ jobs:
             packages/desktop/dist/SHA256SUMS-WINDOWS.txt \
             --target "$GITHUB_SHA" --prerelease \
             --title "OhMyCode $OHMYCODE_BUILD_VERSION" \
-            --notes 'Новые модели LAMA появляются в списке автоматически. Вручную скрытые модели остаются скрытыми.'
+            --notes 'Добавлена поддержка моделей с оплатой за запрос. GLM 5.3 Flash Uncensored — 0,23 ₽ за запрос.'

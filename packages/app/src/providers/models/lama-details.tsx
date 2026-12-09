@@ -43,6 +43,7 @@ export function LamaPrices(props: { model: string; provider?: string; detailed?:
   const catalog = useLamaCatalog()
   const language = useLanguage()
   const account = useLamaAccount(() => props.provider === "ohmylama")
+  const fixed = () => catalog?.prices()?.request_prices_rub?.[props.model]
   const prices = () => {
     const data = account.data
     return (!account.isError && data?.status === "ready" ? data.desktop_prices?.[props.model] : undefined) ?? lamaPrice(catalog?.prices(), props.model)
@@ -69,6 +70,7 @@ export function LamaPrices(props: { model: string; provider?: string; detailed?:
   return (
     <Show when={props.provider === "ohmylama"}>
       <div class="text-[12px] leading-4 text-v2-text-text-muted whitespace-normal">
+        <Show when={fixed() == null} fallback={language.t("lama.priceRequest", { price: new Intl.NumberFormat(language.intl(), { style: "currency", currency: "RUB" }).format(fixed() ?? 0) })}>
         <Show when={prices()} fallback={language.t("lama.pricesUnavailable")}>
           {(price) => (
             <Show
@@ -90,6 +92,7 @@ export function LamaPrices(props: { model: string; provider?: string; detailed?:
               </div>
             </Show>
           )}
+        </Show>
         </Show>
       </div>
     </Show>

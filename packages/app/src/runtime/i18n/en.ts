@@ -67,6 +67,7 @@ export const dict = {
   "lama.cacheWriteHour": "Cache write · 1 hour",
   "lama.pricesUnavailable": "Prices unavailable",
   "lama.priceUnit": "API prices per 1M tokens",
+  "lama.priceRequest": "{{price}} / request",
   "lama.priceSummary": "In {{input}} · Out {{output}} / 1M",
 
   ...DESKTOP_NATIVE_ENGLISH,

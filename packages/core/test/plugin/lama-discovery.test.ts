@@ -89,3 +89,10 @@ test("catalog rejects unsupported schema, duplicates and contradictory capabilit
   ])
     expect(() => decodeLamaCatalog(value)).toThrow()
 })
+
+test("fixed RUB request prices produce no token rates", () => {
+  const fixed = { ...model, id: "glm-5.3-flash-uncensored", pricing: { currency: "RUB", unit: "request", amount: 0.23 } }
+  const catalog = decodeLamaCatalog({ ...snapshot, models: [model, fixed] })
+  expect(lamaModels(catalog)[1]).toMatchObject({ id: fixed.id, cost: [] })
+  expect(lamaModels(catalog)[0].cost).toHaveLength(1)
+})
