@@ -1,7 +1,7 @@
 name: OhMyCode Apple Silicon cross build
 on:
   push:
-    branches: [request-price]
+    branches: [codex/retry-intel-37]
     paths: [".github/workflows/ohmycode-arm-intel.yml"]
   workflow_dispatch:
 permissions:
@@ -12,8 +12,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - host: macos-26-intel
-            arch: arm64
           - host: macos-26-intel
             arch: x64
     runs-on: ${{ matrix.host }}
@@ -27,6 +25,8 @@ jobs:
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ohmycode-2.0.24-ohmycode.37
       - uses: ./.github/actions/setup-bun
         with:
           install-flags: "--os=darwin --cpu=*"
