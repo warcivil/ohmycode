@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { provider, sessionHref } from "../utils/app"
+import { provider, seed, sessionHref } from "../utils/app"
 import { mockOpenCodeServer } from "../utils/mock-server"
 import { expectAppVisible } from "../utils/waits"
 import { openSession } from "../utils/workspace"
@@ -71,6 +71,7 @@ test("creates a session in a new project and selects its model", async ({ page }
     )
   })
 
+  await seed(page, { locale: "en" })
   await page.goto("/")
   const addProject = page.locator('[data-action="home-add-project-row"]')
   await expectAppVisible(addProject)
@@ -125,6 +126,7 @@ test("restores each existing session's model and variant when switching tabs", a
 
   await openSession(page, {
     name: "ModelSelection",
+    seed: { locale: "en" },
     sessions,
     provider: provider(
       ...sessions.map((session) => ({

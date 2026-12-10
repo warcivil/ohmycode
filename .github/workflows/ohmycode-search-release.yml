@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 60
     env:
       OHMYCODE_BUILD_CHANNEL: prod
-      OHMYCODE_BUILD_VERSION: 2.0.24-ohmycode.36
+      OHMYCODE_BUILD_VERSION: 2.0.24-ohmycode.37
       OPENCODE_CHANNEL: prod
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
       NODE_OPTIONS: --max-old-space-size=6144
@@ -105,17 +105,67 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Publish verified Windows download
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      OHMYCODE_BUILD_CHANNEL: prod
+      OHMYCODE_BUILD_VERSION: 2.0.24-ohmycode.37
+      OPENCODE_CHANNEL: prod
+      OPENCODE_VERSION: 2.0.24-ohmycode.37
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - uses: ./.github/actions/setup-bun
+      - name: Build Linux desktop and CLI
+        run: bun run build:ohmycode
+      - name: Install Linux packaging tools
+        run: sudo apt-get update -qq && sudo apt-get install -y libarchive-tools fakeroot rpm zstd
+      - name: Package Debian and Arch installations
+        working-directory: packages/desktop
+        run: |
+          set -o pipefail
+          bun run package:linux -- --x64 --linux deb pacman --publish never 2>&1 | tee /tmp/packages.log || { tail -c 5000 /tmp/packages.log | while IFS= read -r line; do echo "::error::$line"; done; exit 1; }
+      - name: Check packages and record checksums
+        working-directory: packages/desktop/dist
+        run: |
+          dpkg-deb --info *.deb
+          tar -tf *.pacman > /dev/null
+          sha256sum *.deb *.pacman > SHA256SUMS-linux.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ohmycode-linux-x64
+          path: |
+            packages/desktop/dist/*.deb
+            packages/desktop/dist/*.pacman
+            packages/desktop/dist/SHA256SUMS-linux.txt
+          if-no-files-found: error
+
+  publish:
+    needs: [installer, linux]
+    runs-on: ubuntu-24.04
+    env:
+      OHMYCODE_BUILD_VERSION: 2.0.24-ohmycode.37
+    steps:
+      - name: Download verified packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GH_REPO" --name ohmycode-prod-windows-x64 --dir assets/windows
+          gh run download "$GITHUB_RUN_ID" --repo "$GH_REPO" --name ohmycode-linux-x64 --dir assets/linux
+      - name: Publish verified Windows and Linux downloads
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           gh release create "ohmycode-$OHMYCODE_BUILD_VERSION" \
-            packages/desktop/dist/ohmycode-prod-*-win-x64.exe \
-            packages/desktop/dist/latest.yml \
-            packages/desktop/dist/*.blockmap \
-            packages/desktop/dist/SHA256SUMS-WINDOWS.txt \
-            --target "$GITHUB_SHA" --prerelease \
+            assets/windows/ohmycode-prod-*-win-x64.exe \
+            assets/windows/latest.yml \
+            assets/windows/*.blockmap \
+            assets/windows/SHA256SUMS-WINDOWS.txt \
+            assets/linux/* \
+            --verify-tag --prerelease \
             --title "OhMyCode $OHMYCODE_BUILD_VERSION" \
-            --notes 'Добавлена поддержка моделей с оплатой за запрос. GLM 5.3 Flash Uncensored — 0,23 ₽ за запрос.'
+            --notes 'Улучшены подключения MCP, синхронизация выбора модели и восстановление инструкций при работе с историей. В консоли OhMyLama теперь первым в списке провайдеров.'

@@ -20,9 +20,9 @@ jobs:
     timeout-minutes: 45
     env:
       OHMYCODE_BUILD_CHANNEL: prod
-      OHMYCODE_BUILD_VERSION: 2.0.24-ohmycode.36
+      OHMYCODE_BUILD_VERSION: 2.0.24-ohmycode.37
       OPENCODE_CHANNEL: prod
-      OPENCODE_VERSION: 2.0.24-ohmycode.36
+      OPENCODE_VERSION: 2.0.24-ohmycode.37
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
@@ -81,5 +81,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           tag="ohmycode-$OHMYCODE_BUILD_VERSION-experimental"
-          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "OhMyCode $OHMYCODE_BUILD_VERSION — experimental macOS" --notes 'Пробные сборки macOS для Apple Silicon и Intel. Intel: проверены подпись и запуск ядра. Apple Silicon: проверены подпись и архитектура, запуск на M-чипе ещё не проверен. Подпись ad-hoc, без нотариализации Apple; полноценная проверка интерфейса на пользовательских Mac ещё нужна.' || gh release view "$tag" >/dev/null
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --verify-tag --prerelease --title "OhMyCode $OHMYCODE_BUILD_VERSION — experimental macOS" --notes 'Пробные сборки macOS для Apple Silicon и Intel. Intel: проверены подпись и запуск ядра. Apple Silicon: проверены подпись и архитектура, запуск на M-чипе ещё не проверен. Подпись ad-hoc, без нотариализации Apple; полноценная проверка интерфейса на пользовательских Mac ещё нужна.' || gh release view "$tag" >/dev/null
           gh release upload "$tag" packages/desktop/dist/*.dmg packages/desktop/dist/*.zip packages/desktop/dist/SHA256SUMS-macos-*.txt

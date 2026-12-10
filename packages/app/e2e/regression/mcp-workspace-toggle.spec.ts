@@ -31,7 +31,7 @@ async function open(page: Page, input: { surface: Surface } & Pick<MockServerCon
     project: { sandboxes: [workspace] },
     provider: NO_PROVIDER,
     sessions: [{ id: sessionID, title, directory: workspace }],
-    seed: { settings: { keybinds: { "mcp.toggle": "ctrl+;" } } },
+    seed: { locale: "en", settings: { keybinds: { "mcp.toggle": "ctrl+;" } } },
     mcp: input.mcp,
     onMcpAction: input.onMcpAction,
   })
