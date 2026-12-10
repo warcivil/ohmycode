@@ -1,5 +1,6 @@
 export * as McpClient from "./client.js"
 
+import { AsyncLocalStorage } from "node:async_hooks"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 import {
@@ -120,12 +121,17 @@ export interface Connection {
   readonly resources: () => Effect.Effect<Resource[], Error>
   readonly resourceTemplates: () => Effect.Effect<ResourceTemplateType[], Error>
   /** Resolves to undefined when the server does not advertise resources. */
-  readonly readResource: (input: { readonly uri: string }) => Effect.Effect<ReadResourceResult | undefined, Error>
+  readonly readResource: (input: {
+    readonly uri: string
+    readonly elicitation?: ElicitationHandler
+  }) => Effect.Effect<ReadResourceResult | undefined, Error>
   readonly prompt: (input: {
+    readonly elicitation?: ElicitationHandler
     readonly name: string
     readonly args?: Record<string, string>
   }) => Effect.Effect<GetPromptResult, Error>
   readonly callTool: (input: {
+    readonly elicitation?: ElicitationHandler
     readonly name: string
     readonly args?: Record<string, unknown>
     readonly sessionID?: Session.ID
@@ -150,9 +156,11 @@ export const connect = Effect.fnUntraced(function* (
   authProvider?: OAuthClientProvider,
   elicitation?: ElicitationHandler,
   clientInfo: Implementation = { name: "opencode", version: "unknown" },
+  shared = false,
 ) {
   // The SDK takes list-changed handlers at construction, but consumers register after connect. On a
   // modern connection the SDK opens the subscriptions/listen stream behind these itself.
+  const caller = new AsyncLocalStorage<ElicitationHandler>()
   const changed = { tools: () => {}, prompts: () => {}, resources: () => {} }
   const listChanged = (key: keyof typeof changed) => ({
     autoRefresh: false,
@@ -205,9 +213,14 @@ export const connect = Effect.fnUntraced(function* (
     }
     client.setRequestHandler("roots/list", () => ({ roots: [{ uri: pathToFileURL(directory).href }] }))
     if (elicitation) {
-      client.setRequestHandler("elicitation/create", (request, ctx) =>
-        Effect.runPromise(elicitation.create({ server, params: request.params, signal: ctx.mcpReq.signal })),
-      )
+      client.setRequestHandler("elicitation/create", (request, ctx) => {
+        const owner = caller.getStore()
+        if (!owner && shared && client.getProtocolEra() === "modern")
+          return Promise.resolve({ action: "cancel" as const })
+        return Effect.runPromise(
+          (owner ?? elicitation).create({ server, params: request.params, signal: ctx.mcpReq.signal }),
+        )
+      })
       client.setNotificationHandler("notifications/elicitation/complete", (notification) =>
         Effect.runPromise(elicitation.complete({ server, elicitationID: notification.params.elicitationId })),
       )
@@ -316,10 +329,15 @@ export const connect = Effect.fnUntraced(function* (
     )
     const catalog = { timeout: config.timeout?.catalog ?? DEFAULT_CATALOG_TIMEOUT }
     const execution = config.timeout?.execution ?? DEFAULT_EXECUTION_TIMEOUT
-    const request = <A>(what: string, run: (signal: AbortSignal) => Promise<A>) =>
-      Effect.tryPromise({ try: run, catch: failure }).pipe(
-        Effect.tapError((error) => Effect.logWarning(`failed to ${what}`, { server, error: error.message })),
-      )
+    const request = <A>(
+      what: string,
+      handler: ElicitationHandler | undefined,
+      run: (signal: AbortSignal) => Promise<A>,
+    ) =>
+      Effect.tryPromise({
+        try: (signal) => (handler ? caller.run(handler, () => run(signal)) : run(signal)),
+        catch: failure,
+      }).pipe(Effect.tapError((error) => Effect.logWarning(`failed to ${what}`, { server, error: error.message })))
     // Listing is read-only, so a transient failure is safe to retry.
     const list = <A>(what: string, run: () => Promise<A>) =>
       retrying(what, Effect.tryPromise({ try: run, catch: (error) => error })).pipe(
@@ -341,16 +359,16 @@ export const connect = Effect.fnUntraced(function* (
         ),
       readResource: (input) => {
         if (!client.getServerCapabilities()?.resources) return Effect.succeed(undefined)
-        return request("read MCP resource", (signal) =>
+        return request("read MCP resource", input.elicitation, (signal) =>
           client.readResource({ uri: input.uri }, { signal, timeout: execution }),
         )
       },
       prompt: (input) =>
-        request("get MCP prompt", (signal) =>
+        request("get MCP prompt", input.elicitation, (signal) =>
           client.getPrompt({ name: input.name, arguments: input.args ?? {} }, { signal, timeout: execution }),
         ),
       callTool: (input) =>
-        request("call MCP tool", (signal) =>
+        request("call MCP tool", input.elicitation, (signal) =>
           client.callTool(
             {
               name: input.name,

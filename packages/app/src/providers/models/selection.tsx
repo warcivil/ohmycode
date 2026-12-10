@@ -350,6 +350,31 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
     const recent = createMemo(() => models.recent.list().filter(validModel).map(models.find).filter(Boolean))
     const pending = new Map<string, State>()
 
+    const previousTargets = new Map<string, State[]>()
+    const timers = new Map<string, ReturnType<typeof setTimeout>>()
+    function clearPending(session: string) {
+      clearTimeout(timers.get(session))
+      timers.delete(session)
+      pending.delete(session)
+      previousTargets.delete(session)
+    }
+    onCleanup(() => {
+      for (const timer of timers.values()) clearTimeout(timer)
+    })
+
+    // A delayed echo of an older local commit must not supersede a newer commit.
+    function acknowledges(session: string, matches: (target: State) => boolean) {
+      const expected = pending.get(session)
+      if (!expected) return false
+      if (matches(expected)) {
+        reconcile(session)
+        return true
+      }
+      if (previousTargets.get(session)?.some(matches)) return true
+      clearPending(session)
+      return false
+    }
+
     const sameSelection = (a: State, b: State) =>
       a.agent === b.agent &&
       a.model?.providerID === b.model?.providerID &&
@@ -370,18 +395,50 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         })
       )
         return
-      pending.delete(sessionID)
+      clearPending(sessionID)
       const draft = saved.session[sessionID]
 
       if (id() !== sessionID || !draft || !sameSelection(draft, expected)) return
       setSaved("session", sessionID, { agent: undefined, model: undefined, variant: undefined })
     }
 
-    onCleanup(serverSDK.event.on("session.model.selected", (event) => reconcile(event.data.sessionID)))
-    onCleanup(serverSDK.event.on("session.agent.selected", (event) => reconcile(event.data.sessionID)))
+    onCleanup(
+      serverSDK.event.on("session.model.selected", ({ data: event }) => {
+        const draft = saved.session[event.sessionID]
+        const model = event.model ?? data.session.get(event.sessionID)?.model
+        if (!model) return
+        if (
+          acknowledges(
+            event.sessionID,
+            (target) =>
+              target.model?.providerID === model.providerID &&
+              target.model.modelID === model.id &&
+              (target.variant ?? "default") === (model.variant ?? "default"),
+          )
+        )
+          return
+        if (!draft) return
+        if (
+          draft.model?.providerID === model.providerID &&
+          draft.model.modelID === model.id &&
+          (draft.variant ?? "default") === (model.variant ?? "default")
+        )
+          return
+        setSaved("session", event.sessionID, { model: undefined, variant: undefined })
+      }),
+    )
+    onCleanup(
+      serverSDK.event.on("session.agent.selected", ({ data: event }) => {
+        const draft = saved.session[event.sessionID]
+        const agent = event.agent ?? data.session.get(event.sessionID)?.agent
+        if (!agent || acknowledges(event.sessionID, (target) => target.agent === agent)) return
+        if (!draft || draft.agent === agent) return
+        setSaved("session", event.sessionID, { agent: undefined, model: undefined, variant: undefined })
+      }),
+    )
     onCleanup(
       serverSDK.event.on("session.deleted", (event) => {
-        pending.delete(event.data.sessionID)
+        clearPending(event.data.sessionID)
         setSaved("session", event.data.sessionID, undefined)
       }),
     )
@@ -392,11 +449,18 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       recent,
       list: models.list,
       trackSessionCommit(sessionID: string, selection: { agent: string; model: ModelKey; variant?: string }) {
+        const previous = pending.get(sessionID)
+        if (previous) previousTargets.set(sessionID, [...(previousTargets.get(sessionID) ?? []), previous])
+        clearTimeout(timers.get(sessionID))
+        timers.set(
+          sessionID,
+          setTimeout(() => clearPending(sessionID), 10_000),
+        )
         pending.set(sessionID, selection)
         reconcile(sessionID)
 
         return () => {
-          if (pending.get(sessionID) === selection) pending.delete(sessionID)
+          if (pending.get(sessionID) === selection) clearPending(sessionID)
         }
       },
       cycle(direction: 1 | -1) {

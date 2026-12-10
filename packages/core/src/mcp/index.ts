@@ -4,6 +4,7 @@ import { Mcp } from "@opencode/schema/mcp"
 import { McpEvent } from "@opencode/schema/mcp-event"
 import { ephemeral } from "@opencode/schema/event"
 import type { Session } from "@opencode/schema/session"
+import * as RemotePool from "./pool.js"
 import { createHash } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
 import { Cause, Context, Effect, Exit, FiberSet, Latch, Layer, Schema, Scope, Semaphore, Stream, Types } from "effect"
@@ -220,12 +221,14 @@ export const layer = (options?: Options) =>
         return { name, entry }
       })
 
-      const connectProvider = Effect.fnUntraced(function* (entry: ServerEntry) {
+      const connectProvider = Effect.fnUntraced(function* (entry: ServerEntry, selected: (id: string) => void) {
         if (entry.config.type !== "remote" || !entry.integrationID) return undefined
         const { McpOAuth } = yield* Effect.promise(() => import("./oauth.js"))
-        return yield* McpOAuth.connectProvider({ config: entry.config, integrationID: entry.integrationID }).pipe(
-          Effect.provideService(Credential.Service, credentials),
-        )
+        return yield* McpOAuth.connectProvider({
+          config: entry.config,
+          integrationID: entry.integrationID,
+          selected,
+        }).pipe(Effect.provideService(Credential.Service, credentials))
       })
 
       const elicitation = {
@@ -432,18 +435,37 @@ export const layer = (options?: Options) =>
           yield* bus.publish(McpEvent.StatusChanged, { server: name })
           const scope = yield* Scope.fork(root)
           entry.scope = scope
-          const authProvider = yield* connectProvider(entry)
+          let credential: string | undefined
+          const authProvider = yield* connectProvider(entry, (id) => {
+            credential = id
+          })
           const { McpClient } = yield* Effect.promise(() => import("./client.js"))
           // List tools as part of connect so a failure here marks the server failed rather than
           // leaving it connected with a silently empty tool list and no path to recover.
-          const load = McpClient.connect(
+          const remote = entry.config
+          const shared =
+            remote.type === "remote" &&
+            remote.pool !== false &&
+            remote.protocol !== undefined &&
+            remote.protocol !== "legacy"
+          const open = McpClient.connect(
             name,
             entry.config,
             location.directory,
             authProvider,
             elicitation,
             options?.clientInfo,
-          ).pipe(
+            shared,
+          ).pipe(Effect.map((client): McpClient.Connection => client))
+          const connection = shared
+            ? RemotePool.acquire(
+                credentials,
+                RemotePool.remoteKey(name, remote, credential, options?.clientInfo),
+                open,
+                elicitation,
+              )
+            : open
+          const load = connection.pipe(
             Effect.flatMap((connection) => connection.tools().pipe(Effect.map((tools) => ({ connection, tools })))),
             // A stdio server is spawned on this location's execution plane, not the host's.
             Effect.provideService(Environment.Service, environment),

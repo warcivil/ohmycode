@@ -2136,6 +2136,7 @@ export type ConfigEntry =
                   disabled?: boolean
                   codemode?: boolean
                   timeout?: { startup?: number; catalog?: number; execution?: number }
+                  pool?: boolean
                   protocol?: McpProtocol
                 }
           }
@@ -5833,6 +5834,7 @@ export type McpAddInput = {
           readonly disabled?: boolean
           readonly codemode?: boolean
           readonly timeout?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
+          readonly pool?: boolean
           readonly protocol?: "legacy" | "auto" | "2026-07-28"
         }
   }["config"]
@@ -6848,6 +6850,7 @@ export type ConfigUpdateInput = {
             readonly disabled?: boolean
             readonly codemode?: boolean
             readonly timeout?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
+            readonly pool?: boolean
             readonly protocol?: "legacy" | "auto" | "2026-07-28"
           }
     }
@@ -6884,6 +6887,7 @@ export type ConfigUpdateInput = {
             readonly disabled?: boolean
             readonly codemode?: boolean
             readonly timeout?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
+            readonly pool?: boolean
             readonly protocol?: "legacy" | "auto" | "2026-07-28"
           }
     }

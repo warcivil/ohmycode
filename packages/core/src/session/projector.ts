@@ -222,8 +222,20 @@ const projectFork = Effect.fn("SessionProjector.projectFork")(function* (
     cursor = rows.at(-1)!.seq
   }
   if (copiedSeq !== undefined) yield* Bus.reserveSequence(db, event.data.sessionID, copiedSeq)
-  if (event.data.instructions)
-    yield* InstructionState.initialize(db, event.data.sessionID, event.durable.seq, event.data.instructions)
+  if (event.data.instructions) {
+    // The parent's state through the copied history keeps the fork's prompt identical to the parent's, so it reuses the
+    // parent's prompt cache. Before the parent's last compaction that state is gone; the newest values then supersede
+    // every copied notice instead.
+    const epoch = copiedSeq === undefined ? undefined : yield* InstructionState.at(db, event.data.parentID, copiedSeq)
+    yield* epoch
+      ? InstructionState.initialize(db, event.data.sessionID, epoch.epochStart, epoch.initial, epoch)
+      : InstructionState.initialize(
+          db,
+          event.data.sessionID,
+          Math.max(event.durable.seq, (copiedSeq ?? -1) + 1),
+          event.data.instructions,
+        )
+  }
 })
 
 function run(db: DatabaseService, event: MessageEvent) {
@@ -780,7 +792,7 @@ const layer = Layer.effectDiscard(
           .where(eq(SessionTable.id, event.data.sessionID))
           .run()
           .pipe(Effect.orDie)
-        yield* InstructionState.reset(db, event.data.sessionID)
+        yield* InstructionState.rewind(db, event.data.sessionID, boundary.seq)
       }),
     )
     yield* bus.subscribe([SessionEvent.Step.Ended, SessionEvent.Step.Failed, SessionEvent.UsageRecorded]).pipe(

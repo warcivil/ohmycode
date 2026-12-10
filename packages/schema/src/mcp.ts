@@ -60,6 +60,10 @@ export class RemoteConfig extends Schema.Class<RemoteConfig>("Mcp.RemoteConfig")
     description: "Expose this server's tools through Code Mode. Defaults to true.",
   }),
   timeout: TimeoutConfig.pipe(optional),
+  pool: Schema.Boolean.pipe(optional).annotate({
+    description:
+      "Share a modern remote connection across projects with matching configuration and credentials. Set false for a private connection.",
+  }),
   protocol: Protocol.pipe(optional),
 }) {}
 

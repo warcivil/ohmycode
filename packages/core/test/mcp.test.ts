@@ -1,3 +1,4 @@
+import * as RemotePool from "../src/mcp/pool"
 import path from "node:path"
 import fs from "node:fs/promises"
 import { describe, expect, test } from "bun:test"
@@ -2559,3 +2560,53 @@ it.effect("does not call MCP when permission is blocked", () =>
     expect(calls).toBe(0)
   }),
 )
+
+test("shared modern remote connections route input to the calling project and close after the last holder", async () => {
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const server = yield* resourceServer({ modern: true, urlElicitation: true })
+        const config = new ConfigMCP.Remote({ type: "remote", url: server.url, oauth: false, protocol: "2026-07-28" })
+        const runtime = {}
+        const key = RemotePool.remoteKey("shared", config, "account1")
+        expect(RemotePool.remoteKey("shared", config, "account2")).not.toBe(key)
+        let opened = 0
+        let closed = 0
+        const asked: string[] = []
+        const claim = (name: string) => {
+          const handler = {
+            create: () =>
+              Effect.sync(() => {
+                asked.push(name)
+                return { action: "accept" as const }
+              }),
+            complete: () => Effect.void,
+          }
+          const open = Effect.gen(function* () {
+            opened++
+            yield* Effect.addFinalizer(() =>
+              Effect.sync(() => {
+                closed++
+              }),
+            )
+            return yield* McpClient.connect("shared", config, name, undefined, handler)
+          }).pipe(Effect.provide(hostEnvironmentLayer))
+          return RemotePool.acquire(runtime, key, open, handler)
+        }
+        const a = yield* Scope.fork(yield* Effect.scope)
+        const b = yield* Scope.fork(yield* Effect.scope)
+        const left = yield* claim("left").pipe(Scope.provide(a))
+        const right = yield* claim("right").pipe(Scope.provide(b))
+        yield* Effect.all([left.callTool({ name: "ask" }), right.callTool({ name: "ask" })], { concurrency: 2 })
+        expect(asked.toSorted()).toEqual(["left", "right"])
+        yield* Scope.close(a, Exit.void)
+        expect(closed).toBe(0)
+        yield* right.callTool({ name: "ask" })
+        expect(asked.at(-1)).toBe("right")
+        yield* Scope.close(b, Exit.void)
+        expect(opened).toBe(1)
+        expect(closed).toBe(1)
+      }),
+    ),
+  )
+})

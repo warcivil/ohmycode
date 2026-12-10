@@ -15801,6 +15801,9 @@
             },
             "additionalProperties": false
           },
+          "pool": {
+            "type": "boolean"
+          },
           "protocol": {
             "$ref": "#/components/schemas/Mcp.Protocol"
           }

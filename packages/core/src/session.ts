@@ -351,9 +351,7 @@ const layer = Layer.effect(
             }),
           )
           .pipe(Effect.orDie)
-        // The fork adopts the parent's newest instruction values rather than the
-        // values in effect at the boundary; copied history may contain frozen
-        // instruction-update text the initial baseline already reflects.
+        // Fall back to the latest values if the boundary predates the stored epoch.
         yield* bus.publish(SessionEvent.Forked, {
           sessionID,
           parentID: parent.id,
