@@ -28,6 +28,7 @@ import { errorMessage } from "../util/error"
 import { formLabel, formToggleMultiselect, formValidateValue, type FormAnswerField } from "../util/form"
 
 const INTEGRATION_PRIORITY: Record<string, number> = {
+  ohmylama: -1,
   "opencode-go": 0,
   opencode: 1,
   openai: 2,
