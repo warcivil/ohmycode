@@ -16,6 +16,7 @@ import { PluginTestLayer } from "./fixture"
 import PROMPT_META from "../../src/plugin/system-prompt/meta.txt"
 import PROMPT_GPT from "../../src/plugin/system-prompt/gpt.txt"
 import PROMPT_ASTRA from "../../src/plugin/system-prompt/gpt-astra.txt"
+import PROMPT_ASTRA_6_3 from "../../src/plugin/system-prompt/gpt-astra-6.3.txt"
 import PROMPT_KIMI from "../../src/plugin/system-prompt/kimi.txt"
 import PROMPT_TRINITY from "../../src/plugin/system-prompt/trinity.txt"
 import PROMPT_ANTHROPIC from "../../src/plugin/system-prompt/anthropic.txt"
@@ -105,6 +106,40 @@ describe("OptimizePlugin", () => {
         },
         { discard: true },
       )
+    }),
+  )
+
+  it.effect("applies the Astra 6.3 prompt only to the exact LAMA catalog entry across reasoning levels", () =>
+    Effect.gen(function* () {
+      const hooks = yield* PluginHooks.Service
+      const pluginHost = yield* makeHost
+      yield* OptimizePlugin.OpenAIPlugin.effect(pluginHost)
+      const cases = [
+        ["ohmylama", "gpt-6.3-astra", PROMPT_ASTRA_6_3],
+        ["ohmylama", "gpt-6.2-astra", PROMPT_ASTRA],
+        ["ohmylama", "gpt-6.3-astra-fast", PROMPT_ASTRA],
+        ["ohmylama", "gpt-6.3-sol", PROMPT_GPT],
+        ["openai", "gpt-6.3-astra", PROMPT_ASTRA],
+      ] as const
+      for (const [provider, id, prompt] of cases) {
+        for (const effort of [undefined, "low", "max"]) {
+          const event = {
+            ...context(id),
+            model: Model.Ref.make({
+              providerID: Provider.ID.make(provider),
+              id: Model.ID.make(id),
+              ...(effort ? { variant: Model.VariantID.make(effort) } : {}),
+            }),
+          }
+          event.system.push(SystemPart.make("Project instructions"))
+          yield* hooks.trigger("session", "context", event)
+          expect(event.system.map((part) => part.text)).toEqual([
+            SessionSystemPrompt.render(prompt, Object.keys(event.tools)),
+            "Project instructions",
+          ])
+          expect(event.system[0]?.text).not.toContain("${OPENCODE_TOOL_GUIDANCE}")
+        }
+      }
     }),
   )
 

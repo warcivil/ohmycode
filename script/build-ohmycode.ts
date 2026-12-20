@@ -7,7 +7,7 @@ const root = join(import.meta.dirname, "..")
 process.chdir(root)
 const buildChannel = Bun.env.OHMYCODE_BUILD_CHANNEL === "prod" ? "prod" : "dev"
 const baseVersion = (await Bun.file(join(root, "package.json")).json()).version
-process.env.OPENCODE_VERSION = Bun.env.OHMYCODE_BUILD_VERSION ?? `${baseVersion}-ohmycode.11`
+process.env.OPENCODE_VERSION = Bun.env.OHMYCODE_BUILD_VERSION ?? `${baseVersion}-ohmycode.38`
 process.env.OPENCODE_CHANNEL = buildChannel
 process.env.NODE_OPTIONS ??= "--max-old-space-size=6144"
 const electronInstall = createRequire(join(root, "packages/desktop/package.json")).resolve("electron/install.js")
