@@ -172,6 +172,7 @@ describe("remote connector's HTTP boundary", () => {
               { tool: "browser.tabs.open", status: "completed", input: { password: "must-not-forward" } },
             ] } } },
           ] },
+          { id: "msg_desktop_steer", type: "user", text: "One more detail" },
           { id: "msg_remote_tg-15", type: "user", content: [] },
         ] })
 
@@ -466,8 +467,29 @@ describe("remote connector's HTTP boundary", () => {
     expect(snapshots[0]).toEqual(["per_other", "per_test"])
   })
 
-  test("status and completed tasks deliver assistant text, not sanitized placeholders", async () => {
+  test.each([
+    { count: 0, steer: true, outcome: "succeeded", notice: "" },
+    { count: 1000, steer: false, outcome: "failed", notice: "Задача завершилась с ошибкой." },
+    { count: 1000, steer: true, outcome: "interrupted", notice: "Задача остановлена до завершения." },
+  ])("Telegram delivers only its own result: $outcome, steer=$steer, records=$count", async ({ count, steer, outcome, notice }) => {
     const replies: string[] = []
+    const pages: number[] = []
+
+    const history = [
+      { id: "msg_remote_tg-39", type: "user", content: [] },
+      { id: "msg_stage", type: "assistant", time: { completed: 1 }, content: [{ type: "text", text: "Already delivered stage" }] },
+      ...(steer ? [{ id: "msg_desktop_steer", type: "user", text: "One more detail" }] : []),
+      ...Array.from({ length: count }, (_, index) => ({ id: `msg_${index}`, type: "synthetic", text: "internal" })),
+      { id: "msg_answer", type: "assistant", time: { completed: 2 }, content: [
+        { type: "text", text: "Нормально, готов к делу." },
+        { type: "reasoning", text: "Private reasoning" },
+      ] },
+      { id: "msg_idle", type: "idle", outcome },
+      { id: "msg_next", type: "user", content: [] },
+      { id: "msg_next_answer", type: "assistant", content: [{ type: "text", text: "Different task answer" }] },
+      { id: "msg_private", type: "assistant", content: [{ type: "reasoning", text: "Private reasoning" }] },
+      { id: "msg_next_idle", type: "idle", outcome: "succeeded" },
+    ].toReversed()
 
     const server = await serve(async (request) => {
       const url = new URL(request.url)
@@ -475,7 +497,7 @@ describe("remote connector's HTTP boundary", () => {
 
       if (path.endsWith("/device")) return Response.json({ confirmed: true, telegram_id: 10, telegram_name: "owner" })
 
-      if (path.endsWith("/commands")) return Response.json({ commands: [{ id: "tg-40", kind: "status", session: "ses_test" }] })
+      if (path.endsWith("/commands")) return Response.json({ commands: replies.length ? [] : [{ id: "tg-40", kind: "status", session: "ses_test" }] })
 
       if (path.includes("/results/") || path.includes("/events/")) {
         const reply = Schema.decodeUnknownSync(Result)(await request.json())
@@ -496,22 +518,17 @@ describe("remote connector's HTTP boundary", () => {
       }
 
       if (path.endsWith("/message")) {
-        const all = [
-          { id: "msg_remote_tg-39", type: "user", content: [] },
-          { id: "msg_stage", type: "assistant", time: { completed: 1 }, content: [{ type: "text", text: "Already delivered stage" }] },
-          { id: "msg_answer", type: "assistant", content: [
-            { type: "text", text: "Нормально, готов к делу." },
-            { type: "reasoning", text: "Private reasoning" },
-          ] },
-          { id: "msg_idle", type: "idle" },
-          { id: "msg_next", type: "user", content: [] },
-          { id: "msg_next_answer", type: "assistant", content: [{ type: "text", text: "Different task answer" }] },
-        ]
         const type = url.searchParams.get("type")
         const limit = Number(url.searchParams.get("limit") || "50")
-        const filtered = (type ? all.filter((item) => item.type === type) : all).toReversed()
+        const offset = Number(url.searchParams.get("cursor") || "0")
+        const filtered = type ? history.filter((item) => item.type === type) : history
+        const data = filtered.slice(offset, offset + limit)
 
-        return Response.json({ data: filtered.slice(0, limit), cursor: {} })
+        if (offset && url.searchParams.has("order")) return new Response("cursor and order are exclusive", { status: 400 })
+
+        if (!type) pages.push(offset)
+
+        return Response.json({ data, cursor: data.length ? { next: String(offset + data.length) } : {} })
       }
 
       return Response.json({ urls: [] })
@@ -529,13 +546,18 @@ describe("remote connector's HTTP boundary", () => {
     const control = new RemoteControl(stored, () => ({ url: server.url.origin, local: true, headers: {} }))
     cleanup.push(() => control.close())
     control.start()
-    const deadline = Date.now() + 4000
+    const deadline = Date.now() + 6500
 
-    while (replies.length < 2 && Date.now() < deadline) await Bun.sleep(20)
+    while (stored.value.watched.length && Date.now() < deadline) await Bun.sleep(20)
     control.close()
     expect(replies).toHaveLength(2)
     expect(replies[0]).toContain("Different task answer")
     expect(replies[1]).toContain("Нормально, готов к делу.")
+    expect(pages.filter((offset) => offset === 0)).toHaveLength(1)
+    expect(new Set(pages).size).toBe(pages.length)
+
+    if (notice) expect(replies[1]).toContain(notice)
+
     expect(replies[1]).not.toContain("Different task answer")
     expect(replies[1]).not.toContain("Already delivered stage")
     expect(replies.join(" ")).not.toContain("redacted")
