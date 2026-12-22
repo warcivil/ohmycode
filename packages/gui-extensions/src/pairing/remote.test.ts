@@ -492,22 +492,26 @@ describe("remote connector's HTTP boundary", () => {
       if (path.endsWith("/active")) return Response.json({ data: {} })
 
       if (path.endsWith("/export")) {
-        const sanitized = url.searchParams.get("sanitize") === "true"
+        throw new Error("watch and status must not call /export")
+      }
 
-        return Response.json({ data: {
-          info: { title: sanitized ? "[redacted:session-title]" : "Приветствие" },
-          messages: [
-            { id: "msg_remote_tg-39", type: "user", content: [] },
-            { id: "msg_stage", type: "assistant", time: { completed: 1 }, content: [{ type: "text", text: "Already delivered stage" }] },
-            { id: "msg_answer", type: "assistant", content: [
-              { type: "text", text: sanitized ? "[redacted:text]" : "Нормально, готов к делу." },
-              { type: "reasoning", text: "Private reasoning" },
-            ] },
-            { id: "msg_idle", type: "idle" },
-            { id: "msg_next", type: "user", content: [] },
-            { id: "msg_next_answer", type: "assistant", content: [{ type: "text", text: "Different task answer" }] },
-          ],
-        } })
+      if (path.endsWith("/message")) {
+        const all = [
+          { id: "msg_remote_tg-39", type: "user", content: [] },
+          { id: "msg_stage", type: "assistant", time: { completed: 1 }, content: [{ type: "text", text: "Already delivered stage" }] },
+          { id: "msg_answer", type: "assistant", content: [
+            { type: "text", text: "Нормально, готов к делу." },
+            { type: "reasoning", text: "Private reasoning" },
+          ] },
+          { id: "msg_idle", type: "idle" },
+          { id: "msg_next", type: "user", content: [] },
+          { id: "msg_next_answer", type: "assistant", content: [{ type: "text", text: "Different task answer" }] },
+        ]
+        const type = url.searchParams.get("type")
+        const limit = Number(url.searchParams.get("limit") || "50")
+        const filtered = (type ? all.filter((item) => item.type === type) : all).toReversed()
+
+        return Response.json({ data: filtered.slice(0, limit), cursor: {} })
       }
 
       return Response.json({ urls: [] })
@@ -537,6 +541,97 @@ describe("remote connector's HTTP boundary", () => {
     expect(replies.join(" ")).not.toContain("redacted")
     expect(replies.join(" ")).not.toContain("Private reasoning")
     expect(stored.value.watched).toHaveLength(0)
+  })
+
+  test("watch isolates a failing session, backs off, and delivers another task without /export", async () => {
+    const replies: string[] = []
+    let brokenCalls = 0
+    let exportCalls = 0
+
+    const server = await serve(async (request) => {
+      const url = new URL(request.url)
+      const path = url.pathname
+
+      if (path.endsWith("/device")) return Response.json({ confirmed: true, telegram_id: 10, telegram_name: "owner" })
+
+      if (path.endsWith("/commands")) return Response.json({ commands: [] })
+
+      if (path.includes("/events/")) {
+        const reply = Schema.decodeUnknownSync(Result)(await request.json())
+
+        if (reply.text) replies.push(reply.text)
+
+        return Response.json({ ok: true })
+      }
+
+      if (path.endsWith("/export")) {
+        exportCalls++
+
+        return new Response("export forbidden", { status: 500 })
+      }
+
+      if (path.endsWith("/active")) return Response.json({ data: {} })
+
+      if (path.endsWith("/form") || path.endsWith("/permission") || path.endsWith("/inbox")) return Response.json({ data: [] })
+
+      if (path === "/api/session/ses_ok") return Response.json({ data: { id: "ses_ok", title: "Здоровый диалог" } })
+
+      if (path === "/api/session/ses_broken/message") {
+        brokenCalls++
+
+        return new Response("boom", { status: 500 })
+      }
+
+      if (path === "/api/session/ses_ok/message") {
+        const cursor = url.searchParams.get("cursor")
+
+        if (!cursor) {
+          return Response.json({
+            data: [
+              { id: "msg_idle", type: "idle" },
+              { id: "msg_answer", type: "assistant", content: [
+                { type: "text", text: "Ответ доставлен" },
+                { type: "tool", name: "read", state: { status: "completed", input: {}, content: [{ type: "image", uri: "data:image/png;base64,AAAA" }] } },
+              ] },
+            ],
+            cursor: { next: "page-2" },
+          })
+        }
+
+        return Response.json({
+          data: [{ id: "msg_remote_tg-52", type: "user", content: [] }],
+          cursor: {},
+        })
+      }
+
+      return Response.json({})
+    })
+
+    cleanup.push(() => server.stop(true))
+
+    const stored = {
+      value: Schema.decodeUnknownSync(RemoteState)({ ...emptyRemote, secret: "device-only", relay: server.url.origin, confirmed: true,
+        watched: [
+          { session: "ses_broken", prompt: "msg_remote_tg-51", started: Date.now() - 5000 },
+          { session: "ses_ok", prompt: "msg_remote_tg-52", started: Date.now() - 5000 },
+        ],
+      }),
+      set(value: typeof RemoteState.Type) { this.value = value },
+    }
+
+    const control = new RemoteControl(stored, () => ({ url: server.url.origin, local: true, headers: {} }))
+    cleanup.push(() => control.close())
+    control.start()
+    const deadline = Date.now() + 4500
+
+    while (replies.length < 1 && Date.now() < deadline) await Bun.sleep(20)
+    await Bun.sleep(2200)
+    control.close()
+    expect(exportCalls).toBe(0)
+    expect(replies).toHaveLength(1)
+    expect(replies[0]).toContain("Ответ доставлен")
+    expect(stored.value.watched.map((row) => row.prompt)).toEqual(["msg_remote_tg-51"])
+    expect(brokenCalls).toBe(1)
   })
 
   test("file bridge authenticates callers, bounds files and rejects unlinked sessions", async () => {
@@ -695,13 +790,13 @@ test.each([false, true])("question form crosses the relay boundary and resumes/c
 
     if (path.endsWith("/ses_test")) return Response.json({ data: { id: "ses_test", title: "Test" } })
 
-    if (path.endsWith("/export")) return Response.json({ data: { info: { title: "Test" }, messages: [
-      { id: "msg_remote_tg-899", type: "user" },
-      { id: "msg_answer", type: "assistant", content: [{ type: "text", text: "Continued after question" }] },
-      { id: "msg_idle", type: "idle" },
-    ] } })
+    if (path.endsWith("/export")) throw new Error("watch must not call /export")
 
-    if (path.endsWith("/message")) return Response.json({ data: [] })
+    if (path.endsWith("/message")) return Response.json({ data: answered ? [
+      { id: "msg_idle", type: "idle" },
+      { id: "msg_answer", type: "assistant", content: [{ type: "text", text: "Continued after question" }] },
+      { id: "msg_remote_tg-899", type: "user" },
+    ] : [], cursor: {} })
 
     return Response.json({})
   })
