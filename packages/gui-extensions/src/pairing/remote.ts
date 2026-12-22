@@ -60,6 +60,7 @@ export class RemoteControl {
   private readonly forms = new Map<string, string>()
   private readonly phases = new Map<string, string>()
   private readonly activityTimes = new Map<string, number>()
+  private readonly retries = new Map<string, { failures: number; nextAt: number; missing: number }>()
 
   constructor(private readonly stored: Storage, private readonly endpoint: () => Endpoint | undefined, private readonly storageRoot = process.env.XDG_DATA_HOME) {}
 
@@ -182,6 +183,9 @@ export class RemoteControl {
     this.permissions.clear()
     this.permissionSnapshots.clear()
     this.forms.clear()
+    this.phases.clear()
+    this.activityTimes.clear()
+    this.retries.clear()
     this.online = false
 
     if (state.secret) await this.request(state.relay, state.secret, "/device", undefined, "DELETE").catch(() => undefined)
@@ -490,7 +494,10 @@ export class RemoteControl {
           kind: "progress", finished: true, task: command.task, session: session.id, text: "Остановлено пользователем.",
         })
 
-        if (this.live(state)) this.stored.set({ ...this.stored.value, watched: this.stored.value.watched.filter((row) => row.prompt !== target) })
+        if (this.live(state)) {
+          this.forget(target)
+          this.stored.set({ ...this.stored.value, watched: this.stored.value.watched.filter((row) => row.prompt !== target) })
+        }
 
         await this.syncPermissions(client, state, session.id)
 
@@ -511,7 +518,10 @@ export class RemoteControl {
         })
       }
 
-      if (this.live(state)) this.stored.set({ ...this.stored.value, watched: this.stored.value.watched.filter((row) => row.session !== session.id) })
+      if (this.live(state)) {
+        for (const row of this.stored.value.watched) if (row.session === session.id) this.forget(row.prompt)
+        this.stored.set({ ...this.stored.value, watched: this.stored.value.watched.filter((row) => row.session !== session.id) })
+      }
 
       await this.syncPermissions(client, state, session.id)
 
@@ -567,8 +577,8 @@ export class RemoteControl {
     await this.syncPermissions(client, state, session.id)
     await this.questions(client, state, session.id, true)
     const active = await client.session.active(options)
-    const transcript = await client.session.export({ sessionID: session.id, sanitize: false }, options)
-    const last = transcript.messages.findLast((row) => row.type === "assistant")
+    const recent = await client.message.list({ sessionID: session.id, type: "assistant", limit: 1, order: "desc" }, options)
+    const last = recent.data[0]
     const text = last?.type === "assistant" ? last.content.filter((item) => item.type === "text").map((item) => item.text).join("\n") : ""
 
     return { text: `${session.title}\n${active[session.id] ? "Работает" : "Ожидает задачу"}\n\n${text}`.slice(0, 23000) }
@@ -648,64 +658,152 @@ export class RemoteControl {
     }
   }
 
+  private forget(prompt: string) {
+    this.phases.delete(prompt)
+    this.activityTimes.delete(prompt)
+    this.retries.delete(prompt)
+  }
+
+  private backoff(attempts: number) {
+    return Math.min(5 * 60_000, 2_000 * 2 ** Math.min(attempts, 8))
+  }
+
+  private compactMessage(message: SessionMessageInfo): SessionMessageInfo {
+    if (message.type !== "assistant") return message
+
+    return {
+      ...message,
+      content: message.content.map((item) => {
+        if (item.type !== "tool") return item
+        if (item.state.status === "completed") return { ...item, state: { ...item.state, content: [{ type: "text", text: "" }] } }
+        if (item.state.status === "error") return { ...item, state: { ...item.state, content: undefined } }
+
+        return item
+      }),
+    }
+  }
+
+  private async readTurn(client: OpenCodeClient, sessionID: string, prompt: string, options: { signal: AbortSignal }): Promise<{ messages: SessionMessageInfo[]; found: true } | { found: false; exhausted: boolean }> {
+    const maxPages = 10
+    const pageSize = 100
+    const collected: SessionMessageInfo[] = []
+    const seenCursors = new Set<string>()
+    let cursor: string | undefined
+
+    for (let pageIndex = 0; pageIndex < maxPages; pageIndex++) {
+      const page = await client.message.list(cursor ? { sessionID, limit: pageSize, cursor } : { sessionID, limit: pageSize, order: "desc" }, options)
+
+      if (!page.data.length) return { found: false, exhausted: true }
+
+      for (const row of page.data) {
+        collected.push(this.compactMessage(row))
+
+        if (row.id === prompt) {
+          const ordered = collected.toReversed()
+          const start = ordered.findIndex((item) => item.id === prompt)
+          const next = ordered.findIndex((item, index) => index > start && item.type === "user")
+
+          return { found: true, messages: ordered.slice(start + 1, next < 0 ? undefined : next) }
+        }
+      }
+
+      const nextCursor = page.cursor.next
+
+      if (!nextCursor || seenCursors.has(nextCursor)) return { found: false, exhausted: true }
+      seenCursors.add(nextCursor)
+      cursor = nextCursor
+    }
+
+    return { found: false, exhausted: false }
+  }
+
   private async watch(client: OpenCodeClient, state: State) {
     if (!this.stored.value.watched.length) return
-    const options = { signal: AbortSignal.any([this.controller.signal, this.connection.signal, AbortSignal.timeout(10000)]) }
-    const active = await client.session.active(options)
+    const activeOptions = { signal: AbortSignal.any([this.controller.signal, this.connection.signal, AbortSignal.timeout(10000)]) }
+    const active = await client.session.active(activeOptions)
 
-    for (const watched of this.stored.value.watched) {
+    for (const watched of [...this.stored.value.watched]) {
       if (!this.live(state)) return
-      const questions = await this.questions(client, state, watched.session)
-      const pending = await this.syncPermissions(client, state, watched.session)
+      const retry = this.retries.get(watched.prompt)
 
-      const inbox = await client.session.inbox.list({ sessionID: watched.session }, options)
-      const queued = inbox.some((row) => row.id === watched.prompt)
+      if (retry && Date.now() < retry.nextAt) continue
+      const options = { signal: AbortSignal.any([this.controller.signal, this.connection.signal, AbortSignal.timeout(10000)]) }
 
-      if ((active[watched.session] || pending.length || questions) && !queued && Date.now() - (this.activityTimes.get(watched.prompt) || 0) < 5000) continue
-      let activity = ""
+      try {
+        const questions = await this.questions(client, state, watched.session)
+        const pending = await this.syncPermissions(client, state, watched.session)
 
-      if ((active[watched.session] || pending.length || questions) && !queued) {
-        const recent = await client.message.list({ sessionID: watched.session, limit: 100, order: "desc" }, options)
-        const messages = recent.data.toReversed()
-        const start = messages.findIndex((row) => row.id === watched.prompt)
-        const next = messages.findIndex((row, index) => index > start && row.type === "user")
+        const inbox = await client.session.inbox.list({ sessionID: watched.session }, options)
+        const queued = inbox.some((row) => row.id === watched.prompt)
 
-        if (start >= 0) {
-          const task = messages.slice(start + 1, next < 0 ? undefined : next)
-          activity = remoteActivity(task)
-          await this.stages(task, watched.prompt, state)
+        if ((active[watched.session] || pending.length || questions) && !queued && Date.now() - (this.activityTimes.get(watched.prompt) || 0) < 5000) continue
+        let activity = ""
+
+        if ((active[watched.session] || pending.length || questions) && !queued) {
+          const recent = await client.message.list({ sessionID: watched.session, limit: 100, order: "desc" }, options)
+          const messages = recent.data.toReversed()
+          const start = messages.findIndex((row) => row.id === watched.prompt)
+          const next = messages.findIndex((row, index) => index > start && row.type === "user")
+
+          if (start >= 0) {
+            const task = messages.slice(start + 1, next < 0 ? undefined : next)
+            activity = remoteActivity(task)
+            await this.stages(task, watched.prompt, state)
+          }
+
+          this.activityTimes.set(watched.prompt, Date.now())
         }
 
-        this.activityTimes.set(watched.prompt, Date.now())
+        const phase = questions ? "Ожидаю ответ на вопрос. Выберите вариант или нажмите «Свой ответ»." : pending.length ? "Требуется разрешение. Используйте кнопки под запросом или /status." : queued ? "В очереди. Агент завершает предыдущую задачу." : `Агент работает…${activity ? `\n${activity}` : ""}`
+
+        if ((active[watched.session] || pending.length || questions || queued) && this.phases.get(watched.prompt) !== phase) {
+          await this.request(state.relay, state.secret, `/device/events/phase-${watched.prompt}-${Date.now()}`, {
+            kind: "progress", task: watched.prompt.replace("msg_remote_", ""), session: watched.session, text: phase,
+          })
+          this.phases.set(watched.prompt, phase)
+        }
+
+        if (active[watched.session] || pending.length || questions || queued || Date.now() - watched.started < 3000) {
+          this.retries.delete(watched.prompt)
+          continue
+        }
+
+        const turn = await this.readTurn(client, watched.session, watched.prompt, options)
+
+        if (!turn.found) {
+          const missing = (retry?.missing || 0) + 1
+
+          if (turn.exhausted && missing >= 5) {
+            this.forget(watched.prompt)
+            this.stored.set({ ...this.stored.value, watched: this.stored.value.watched.filter((row) => row.prompt !== watched.prompt) })
+          } else {
+            this.retries.set(watched.prompt, { failures: retry?.failures || 0, missing, nextAt: Date.now() + this.backoff(missing) })
+          }
+
+          continue
+        }
+
+        const messages = turn.messages
+
+        if (!messages.some((row) => row.type === "idle")) {
+          const missing = (retry?.missing || 0) + 1
+          this.retries.set(watched.prompt, { failures: retry?.failures || 0, missing, nextAt: Date.now() + this.backoff(missing) })
+          continue
+        }
+
+        await this.stages(messages, watched.prompt, state)
+        const session = await client.session.get({ sessionID: watched.session }, options)
+        const announced = this.stored.value.watched.find((row) => row.prompt === watched.prompt)?.announced || []
+        const text = messages.flatMap((row) => row.type === "assistant" && !announced.includes(row.id) ? row.content.flatMap((item) => item.type === "text" ? [item.text] : []) : []).join("\n\n")
+        await this.request(state.relay, state.secret, `/device/events/${watched.prompt}`, { task: watched.prompt.replace("msg_remote_", ""), session: watched.session, text: `${session.title}\n\n${text || (announced.length ? "Задача завершена. Этапы работы отправлены выше." : "Задача завершена без текстового ответа. Подробности доступны в OhMyCode.")}`.slice(0, 23000) })
+
+        if (!this.live(state)) return
+        this.forget(watched.prompt)
+        this.stored.set({ ...this.stored.value, watched: this.stored.value.watched.filter((row) => row.prompt !== watched.prompt) })
+      } catch {
+        const failures = (retry?.failures || 0) + 1
+        this.retries.set(watched.prompt, { failures, missing: retry?.missing || 0, nextAt: Date.now() + this.backoff(failures) })
       }
-
-      const phase = questions ? "Ожидаю ответ на вопрос. Выберите вариант или нажмите «Свой ответ»." : pending.length ? "Требуется разрешение. Используйте кнопки под запросом или /status." : queued ? "В очереди. Агент завершает предыдущую задачу." : `Агент работает…${activity ? `\n${activity}` : ""}`
-
-      if ((active[watched.session] || pending.length || questions || queued) && this.phases.get(watched.prompt) !== phase) {
-        await this.request(state.relay, state.secret, `/device/events/phase-${watched.prompt}-${Date.now()}`, {
-          kind: "progress", task: watched.prompt.replace("msg_remote_", ""), session: watched.session, text: phase,
-        })
-        this.phases.set(watched.prompt, phase)
-      }
-
-      if (active[watched.session] || pending.length || questions || queued || Date.now() - watched.started < 3000) continue
-      const transcript = await client.session.export({ sessionID: watched.session, sanitize: false }, options)
-      const start = transcript.messages.findIndex((row) => row.id === watched.prompt)
-
-      if (start < 0) continue // A queued prompt has not been admitted into the transcript yet.
-      const next = transcript.messages.findIndex((row, index) => index > start && row.type === "user")
-      const messages = transcript.messages.slice(start + 1, next < 0 ? undefined : next)
-
-      if (!messages.some((row) => row.type === "idle")) continue
-      await this.stages(messages, watched.prompt, state)
-      const announced = this.stored.value.watched.find((row) => row.prompt === watched.prompt)?.announced || []
-      const text = messages.flatMap((row) => row.type === "assistant" && !announced.includes(row.id) ? row.content.flatMap((item) => item.type === "text" ? [item.text] : []) : []).join("\n\n")
-      await this.request(state.relay, state.secret, `/device/events/${watched.prompt}`, { task: watched.prompt.replace("msg_remote_", ""), session: watched.session, text: `${transcript.info.title}\n\n${text || (announced.length ? "Задача завершена. Этапы работы отправлены выше." : "Задача завершена без текстового ответа. Подробности доступны в OhMyCode.")}`.slice(0, 23000) })
-
-      if (!this.live(state)) return
-      this.phases.delete(watched.prompt)
-      this.activityTimes.delete(watched.prompt)
-      this.stored.set({ ...this.stored.value, watched: this.stored.value.watched.filter((row) => row.prompt !== watched.prompt) })
     }
   }
 }
