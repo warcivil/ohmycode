@@ -1,10 +1,10 @@
-name: OhMyCode Windows release
-run-name: OhMyCode prod Windows x64 — ${{ github.ref_name }}
+name: OhMyCode Windows and Linux test builds
+run-name: OhMyCode build only — ${{ github.ref_name }}
 
 on:
   workflow_dispatch:
   push:
-    branches: [request-price]
+    branches: [omc-39-build]
     paths:
       - ".github/workflows/ohmycode-search-release.yml"
       - ".github/actions/setup-bun/**"
@@ -15,7 +15,7 @@ on:
       - "patches/**"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: ohmycode-search-release-${{ github.ref }}
@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 60
     env:
       OHMYCODE_BUILD_CHANNEL: prod
-      OHMYCODE_BUILD_VERSION: 2.0.24-ohmycode.38
+      OHMYCODE_BUILD_VERSION: 2.0.24-ohmycode.39
       OPENCODE_CHANNEL: prod
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
       NODE_OPTIONS: --max-old-space-size=6144
@@ -40,6 +40,9 @@ jobs:
       - name: Check installer and startup contracts
         working-directory: packages/desktop
         run: bun test electron-builder.config.test.ts src/main/service src/main/lifecycle
+      - name: Check updater recovery and progress
+        working-directory: packages/gui-extensions
+        run: bun test ./src/updater/
       - name: Check device-bound pricing proof
         working-directory: packages/core
         run: bun test test/provider/lama-device.test.ts test/provider/lama-login-error.test.ts
@@ -49,7 +52,23 @@ jobs:
       - name: Check LAMA catalog and model prompts
         working-directory: packages/core
         run: bun run script/test.ts test/plugin/lama-discovery.test.ts test/plugin/optimize.test.ts
+      - name: Identify Windows CLI inputs
+        id: cli
+        shell: bash
+        run: |
+          set -eo pipefail
+          # The CLI is compiled with --skip-web-ui. Keep shared code, lockfiles, build scripts and native assets in the key.
+          inputs=$(git ls-files --stage -z -- . ':(exclude)packages/app/src/' ':(exclude)packages/gui-extensions/src/' ':(exclude)packages/desktop/src/' ':(exclude)script/ohmycode-version.ts' ':(exclude).github/workflows/' | sha256sum | cut -d' ' -f1)
+          echo "key=ohmycode-cli-prod-win-x64-baseline-$(bun --version)-$inputs" >> "$GITHUB_OUTPUT"
+      - name: Reuse the bundled CLI only on an exact match
+        id: cli-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: packages/cli/dist/cli-windows-x64-baseline
+          key: ${{ steps.cli.outputs.key }}
       - name: Build Windows prod installer
+        env:
+          OHMYCODE_CLI_CACHE_HIT: ${{ steps.cli-cache.outputs.cache-hit }}
         run: |
           bun run package:ohmycode:win 2>&1 | Tee-Object "$env:RUNNER_TEMP/ohmycode-build.log"
           if ($LASTEXITCODE -ne 0) { throw "Windows build failed: $LASTEXITCODE" }
@@ -58,9 +77,12 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $installer = @(Get-ChildItem packages/desktop/dist/ohmycode-prod-*-win-x64.exe)
           if ($installer.Count -ne 1) { throw 'Expected one prod installer' }
+          if ($installer[0].Name -ne "ohmycode-prod-$($env:OHMYCODE_BUILD_VERSION)-win-x64.exe") { throw "Desktop version mismatch" }
           $installDir = Join-Path $env:RUNNER_TEMP 'OhMyCodeSmoke'
           $install = Start-Process $installer[0].FullName -ArgumentList '/S', "/D=$installDir" -Wait -PassThru
           if ($install.ExitCode -ne 0) { throw 'Installation failed' }
+          $cached = Join-Path $env:LOCALAPPDATA 'ohmycode-updater/installer.exe'
+          if ((Get-FileHash $cached).Hash -ne (Get-FileHash $installer[0].FullName).Hash) { throw "Missing or stale installer for delta updates" }
           $cli = Join-Path $installDir 'resources/opencode-cli.exe'
           $version = (Get-Content (Join-Path $installDir 'resources/opencode-cli.version') -Raw).Trim()
           $actual = (& $cli --version | Out-String).Trim()
@@ -113,9 +135,9 @@ jobs:
     timeout-minutes: 45
     env:
       OHMYCODE_BUILD_CHANNEL: prod
-      OHMYCODE_BUILD_VERSION: 2.0.24-ohmycode.38
+      OHMYCODE_BUILD_VERSION: 2.0.24-ohmycode.39
       OPENCODE_CHANNEL: prod
-      OPENCODE_VERSION: 2.0.24-ohmycode.38
+      OPENCODE_VERSION: 2.0.24-ohmycode.39
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -143,32 +165,3 @@ jobs:
             packages/desktop/dist/*.pacman
             packages/desktop/dist/SHA256SUMS-linux.txt
           if-no-files-found: error
-
-  publish:
-    needs: [installer, linux]
-    runs-on: ubuntu-24.04
-    env:
-      OHMYCODE_BUILD_VERSION: 2.0.24-ohmycode.38
-    steps:
-      - name: Download verified packages
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          gh run download "$GITHUB_RUN_ID" --repo "$GH_REPO" --name ohmycode-prod-windows-x64 --dir assets/windows
-          gh run download "$GITHUB_RUN_ID" --repo "$GH_REPO" --name ohmycode-linux-x64 --dir assets/linux
-      - name: Publish verified Windows and Linux downloads
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          gh release create "ohmycode-$OHMYCODE_BUILD_VERSION" \
-            assets/windows/ohmycode-prod-*-win-x64.exe \
-            assets/windows/latest.yml \
-            assets/windows/*.blockmap \
-            assets/windows/SHA256SUMS-WINDOWS.txt \
-            assets/linux/* \
-            --verify-tag --prerelease \
-            --title "OhMyCode $OHMYCODE_BUILD_VERSION" \
-            --notes 'При выборе GPT-6.3 Astra из каталога LAMA автоматически применяется отдельный системный промпт из OpenCode 2.6.0, адаптированный для OhMyCode.'

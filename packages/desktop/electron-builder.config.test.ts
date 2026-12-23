@@ -45,6 +45,7 @@ test.each(channels)("channel identity for $channel", async ({ channel, appId, pa
   expect(config.appId).toBe(appId)
   expect(config.publish).toEqual({
     provider: "generic",
+    useMultipleRangeRequest: false,
     url: `https://ohmylama.ru/api/uploads/ohmycode-updates/${channel}`,
     channel: "latest",
   })

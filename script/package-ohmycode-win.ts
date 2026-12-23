@@ -1,6 +1,7 @@
 import { $ } from "bun"
 import { join } from "node:path"
 import { createHash } from "node:crypto"
+import { desktopVersion } from "./ohmycode-version"
 
 if (process.platform !== "win32" || process.arch !== "x64")
   throw new Error("Build the Windows x64 installer on Windows x64 using the ohmycode-windows workflow")
@@ -11,9 +12,7 @@ process.env.OHMYCODE_BUILD_CHANNEL = channel
 process.chdir(root)
 await $`bun run build:ohmycode`
 process.env.OPENCODE_CHANNEL = channel
-process.env.OPENCODE_VERSION = (
-  await Bun.file(join(root, "packages/desktop/resources/opencode-cli.version")).text()
-).trim()
+process.env.OPENCODE_VERSION = desktopVersion
 process.env.CSC_IDENTITY_AUTO_DISCOVERY = "false"
 await $`bun run package:win -- --x64 --publish never`.cwd(join(root, "packages/desktop"))
 const dist = join(root, "packages/desktop/dist")
@@ -22,6 +21,7 @@ const installer = Bun.file(join(dist, name))
 
 if (!(await installer.exists()) || installer.size === 0) throw new Error(`Windows installer missing: ${name}`)
 if (!(await Bun.file(join(dist, "latest.yml")).exists())) throw new Error("Windows update manifest was not generated")
+if (!Bun.file(join(dist, name + ".blockmap")).size) throw new Error("Windows update block map was not generated")
 
 const sha256 = createHash("sha256")
   .update(new Uint8Array(await installer.arrayBuffer()))

@@ -2,6 +2,7 @@
 """Verify and publish a matching pair of OhMyCode installers and update manifests."""
 import argparse
 import base64
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -19,6 +20,23 @@ def checksum(path):
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
     return base64.b64encode(digest.digest()).decode()
+
+
+def verify_windows_blockmap(installer, blockmap):
+    # NSIS publishes one gzip-compressed v2 map with a BLAKE2b-144 digest per block.
+    with gzip.open(blockmap, "rt", encoding="utf-8") as source:
+        data = json.load(source)
+    entry, = data["files"]
+    if data["version"] != "2" or entry["name"] != "file" or entry["offset"] != 0:
+        raise ValueError(f"Unsupported Windows block map {blockmap.name}")
+    sizes = entry["sizes"]
+    if not sizes or any(type(size) is not int or size <= 0 for size in sizes) or sum(sizes) != installer.stat().st_size:
+        raise ValueError(f"Invalid block sizes for {installer.name}")
+    with installer.open("rb") as stream:
+        for size, expected in zip(sizes, entry["checksums"], strict=True):
+            digest = hashlib.blake2b(stream.read(size), digest_size=18).digest()
+            if base64.b64encode(digest).decode() != expected:
+                raise ValueError(f"Block checksum mismatch for {installer.name}")
 
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -57,6 +75,8 @@ for folder, manifest_name, suffix in platforms:
     else:
         files[manifest_name] = manifest
     blockmap = folder / (name + ".blockmap")
+    if suffix == "-win-x64.exe":
+        verify_windows_blockmap(installer, blockmap)
     if blockmap.exists():
         files[blockmap.name] = blockmap
 assert len(set(versions)) == 1, "All platforms must have the same version"
