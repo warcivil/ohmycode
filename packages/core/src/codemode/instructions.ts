@@ -69,7 +69,7 @@ ${render(current)}`
     const parts = ["The Code Mode tool catalog has changed."]
     if (namespaces.added.length > 0) {
       parts.push(
-        `New tool namespaces are available: ${namespaces.added
+        `New tool namespaces are available inside \`execute\` (call \`search({ namespace })\` without \`await\` to discover them): ${namespaces.added
           .map((namespace) => `\`${namespace.name}\` (${namespace.count} tools)`)
           .join(", ")}.`,
       )
@@ -98,7 +98,7 @@ ${render(current)}`
   if (diff.added.length > 0) {
     parts.push(
       [
-        "New tools are available in addition to those previously listed:",
+        "Use the `execute` tool to call these newly added tools.\nNew tools are available in addition to those previously listed:",
         ...diff.added.map((entry) => entry.line),
       ].join("\n"),
     )

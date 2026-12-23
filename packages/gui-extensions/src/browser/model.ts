@@ -278,6 +278,16 @@ export function createModel(ctx: SetupContext<typeof definition>) {
           }),
       )
 
+      // Attach as soon as a newly created session finishes materializing, even if session.created fired before subscribing.
+      createKeyed(
+        () => {
+          const current = sessions.list().find((item) => item.key === id)
+
+          return current && !current.pending ? current.id : undefined
+        },
+        () => entry.connection.wake(),
+      )
+
       // Previews made while another session was on screen open once the user returns to this one.
       createKeyed(
         () => sessions.current()?.key === ref.key && ctx.screen.current(),
@@ -286,8 +296,6 @@ export function createModel(ctx: SetupContext<typeof definition>) {
 
       return dispose
     }, owner)
-
-    if (!ref.pending) entry.connection.wake()
     entry.dispose = () => {
       unwatch()
       entry.connection.dispose()
