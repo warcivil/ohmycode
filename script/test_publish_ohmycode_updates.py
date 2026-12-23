@@ -41,7 +41,20 @@ class PublicationContract(unittest.TestCase):
                     (folder / manifest).write_text(yaml.safe_dump({'version': version, 'files': [entry]}))
                 result = subprocess.run([sys.executable, str(Path(__file__).with_name('publish-ohmycode-updates.py')), '--channel', channel, '--ubuntu', str(root / 'ubuntu'), '--windows', str(root / 'windows'), '--arch', str(root / 'arch'), '--notes', 'Test release', '--check-only'], capture_output=True, text=True)
                 self.assertEqual(result.returncode == 0, mutation == 'none', result.stderr)
-                if mutation == 'none': self.assertIn('Verified Windows and Ubuntu', result.stdout)
+                if mutation != 'none':
+                    continue
+                self.assertIn('Verified Windows and Ubuntu', result.stdout)
+                if channel == 'prod':
+                    for stage in (0, 10, 25, 50, 100):
+                        staged = subprocess.run([*result.args, '--rollout', str(stage)], capture_output=True, text=True)
+                        self.assertEqual(staged.returncode, 0, staged.stderr)
+                        self.assertIn(f'latest.yml: {stage}% (1 packages)', staged.stdout)
+                        self.assertIn(f'latest-linux.yml: {stage}% (2 packages)', staged.stdout)
+                    for stage in ('-1', '101', 'bogus'):
+                        invalid = subprocess.run([*result.args, '--rollout', stage], capture_output=True, text=True)
+                        self.assertNotEqual(invalid.returncode, 0)
+                    for source in root.glob('*/latest*.yml'):
+                        self.assertNotIn('stagingPercentage', yaml.safe_load(source.read_text()))
 
 
 if __name__ == '__main__':

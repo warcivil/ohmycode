@@ -46,6 +46,8 @@ parser.add_argument("--arch", type=Path, help="Arch package and its latest-linux
 parser.add_argument("--channel", choices=["dev", "prod"], default="dev")
 parser.add_argument("--server", default="root@82.202.171.13")
 parser.add_argument("--check-only", action="store_true")
+parser.add_argument("--rollout", type=int, choices=[0, 10, 25, 50, 100],
+                    help="Percentage of installations eligible for automatic updates. 0 pauses the rollout.")
 parser.add_argument("--notes", required=True, help="Public release description (no credentials or supplier details)")
 args = parser.parse_args()
 assert re.fullmatch(r"[a-zA-Z0-9_.@-]+", args.server), "Invalid SSH destination"
@@ -80,20 +82,27 @@ for folder, manifest_name, suffix in platforms:
     if blockmap.exists():
         files[blockmap.name] = blockmap
 assert len(set(versions)) == 1, "All platforms must have the same version"
-print(f"Verified Windows and Ubuntu update manifests: {versions[0]}", flush=True)
-if args.check_only:
-    raise SystemExit()
-
-# Payloads are verified again on the server; manifests are switched only after both arrive.
-staging = "/tmp/ohmycode-update-" + uuid.uuid4().hex
-subprocess.run(["ssh", args.server, "mkdir", "-p", staging], check=True)
 with tempfile.TemporaryDirectory(prefix="ohmycode-publish-") as tmp:
-    if arch_entry:
-        merged = yaml.safe_load(files["latest-linux.yml"].read_text())
-        merged["files"].append(arch_entry)
-        manifest = Path(tmp) / "latest-linux.yml"
-        manifest.write_text(yaml.safe_dump(merged, sort_keys=False))
-        files["latest-linux.yml"] = manifest
+    for name in ("latest.yml", "latest-linux.yml"):
+        data = yaml.safe_load(files[name].read_text())
+        if name == "latest-linux.yml" and arch_entry:
+            data["files"].append(arch_entry)
+        if args.rollout is not None:
+            if args.rollout == 100:
+                data.pop("stagingPercentage", None)
+            else:
+                data["stagingPercentage"] = args.rollout
+        manifest = Path(tmp) / name
+        manifest.write_text(yaml.safe_dump(data, sort_keys=False))
+        files[name] = manifest
+        print(f"{name}: {data.get('stagingPercentage', 100)}% ({len(data['files'])} packages)")
+    print(f"Verified Windows and Ubuntu update manifests: {versions[0]}", flush=True)
+    if args.check_only:
+        raise SystemExit()
+
+    # Payloads are verified again on the server before switching manifests.
+    staging = "/tmp/ohmycode-update-" + uuid.uuid4().hex
+    subprocess.run(["ssh", args.server, "mkdir", "-p", staging], check=True)
     plan = Path(tmp) / "plan.json"
     plan.write_text(json.dumps({"version": versions[0], "channel": args.channel, "notes": args.notes, "files": {
         name: {"sha512": checksum(path), "size": path.stat().st_size}
