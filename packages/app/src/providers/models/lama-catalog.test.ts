@@ -1,5 +1,6 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test"
-import { lamaPrice, lamaStatus } from "./lama-catalog"
+import { Schema } from "effect"
+import { Prices, lamaPrice, lamaStatus } from "./lama-rates"
 
 afterEach(() => setSystemTime())
 
@@ -23,6 +24,7 @@ test("LAMA health distinguishes failures, slow responses and expired checks", ()
   const rows = [
     [health, "up"],
     [{ ...health, is_up: null }, "unknown"],
+    [{ ...health, api_temporarily_disabled: true }, "down"],
     [{ ...health, is_up: false }, "down"],
     [{ ...health, live_status: "red" }, "down"],
     [{ ...health, live_status: "orange" }, "slow"],
@@ -43,6 +45,18 @@ test("fixed request prices never inherit token or cache prices from a prefix", (
     prices: { "glm-5.3-flash": [0.2, 1, 0.02] },
     request_prices_rub: { "glm-5.3-flash-uncensored": 0.23 },
   }
+
   expect(lamaPrice(prices, "glm-5.3-flash-uncensored")).toBeUndefined()
   expect(lamaPrice(prices, "glm-5.3-flash")).toEqual([0.2, 1, 0.02])
+})
+
+test("missing cache write rates do not hide unrelated models or become free writes", () => {
+  const prices = Schema.decodeUnknownSync(Prices)({
+    unit: "USD/1M tokens",
+    usd_rub_rate: 88,
+    prices: { "gpt-6.2-sol-r2": [0.52, 1.79, 0.09, null, null], "glm-5.4": [0.29, 0.9] },
+  })
+
+  expect(lamaPrice(prices, "glm-5.4")).toEqual([0.29, 0.9])
+  expect(lamaPrice(prices, "gpt-6.2-sol-r2")).toEqual([0.52, 1.79, 0.09, null, null])
 })
