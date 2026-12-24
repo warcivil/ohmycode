@@ -3,6 +3,7 @@ import pkg from "electron-updater"
 import { Effect } from "effect"
 import type { Platform } from "./machine"
 import { updateFeed } from "./feed"
+import { downloadWindowsUpdate } from "./windows"
 
 const updateClient = pkg.autoUpdater
 
@@ -47,7 +48,7 @@ export const make = Effect.fn("Updater.platform")(function* (channel: "local" | 
         Effect.sync(() => {
           updateClient.on("download-progress", options.progress)
         }),
-        () => stageUpdate(options),
+        () => stageUpdate(options, channel === "prod"),
         () =>
           Effect.sync(() => {
             updateClient.removeListener("download-progress", options.progress)
@@ -57,13 +58,15 @@ export const make = Effect.fn("Updater.platform")(function* (channel: "local" | 
   } satisfies Platform
 })
 
-function stageUpdate(options: { readonly differential: boolean }) {
+function stageUpdate(options: { readonly differential: boolean }, production: boolean) {
   if (process.platform !== "darwin")
     return Effect.tryPromise({
       try: () => {
         // Only the NSIS cache goes stale: macOS refreshes its cached zip with every download and AppImage reads the
         // blockmap embedded in the running file.
         updateClient.disableDifferentialDownload = process.platform === "win32" && !options.differential
+
+        if (production && process.platform === "win32") return downloadWindowsUpdate(updateClient)
 
         return updateClient.downloadUpdate()
       },
