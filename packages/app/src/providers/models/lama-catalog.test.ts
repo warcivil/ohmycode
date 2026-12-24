@@ -1,6 +1,6 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test"
 import { Schema } from "effect"
-import { Prices, lamaPrice, lamaStatus } from "./lama-rates"
+import { decodeCatalog, Prices, lamaPrice, lamaStatus, routeIds, routeLayout } from "./lama-rates"
 
 afterEach(() => setSystemTime())
 
@@ -59,4 +59,33 @@ test("missing cache write rates do not hide unrelated models or become free writ
 
   expect(lamaPrice(prices, "glm-5.4")).toEqual([0.29, 0.9])
   expect(lamaPrice(prices, "gpt-6.2-sol-r2")).toEqual([0.52, 1.79, 0.09, null, null])
+})
+
+test("route layout preserves disabled positions without overriding a new server order", () => {
+  const ids = ["r1", "r2", "r3", "r4"]
+  expect(routeLayout(ids, ["r2", "r4"], ids)).toEqual(ids)
+  expect(routeLayout(ids, ["r4", "r2"], ids)).toEqual(["r4", "r2", "r1", "r3"])
+  expect(routeLayout(["r2", "r3"], ["r2"], ids)).toEqual(["r2", "r3"])
+})
+
+test("only catalogued routes with valid tariffs count, including a fourth route", () => {
+  const ids = ["r4", "r1", "r2", "r3"]
+  const prices = {
+    unit: "USD/1M tokens" as const,
+    usd_rub_rate: 88,
+    prices: Object.fromEntries(ids.map((id) => ["m-" + id, [0, 1, null]])),
+    routes: { m: Object.fromEntries(ids.map((id) => [id, "m-" + id])) },
+  }
+  expect(routeIds(prices, "m")).toEqual(["r1", "r2", "r3", "r4"])
+  expect(routeIds({ ...prices, routes: { m: { r1: "m-r1", r2: "m-r3" } } }, "m")).toEqual(["r1"])
+  expect(routeIds(prices, "other")).toEqual([])
+})
+
+test("invalid or missing status never hides prices or fabricates availability", () => {
+  const prices = { unit: "USD/1M tokens", usd_rub_rate: 90, prices: { m: [1, 2, null] } }
+  for (const models of [undefined, { m: { is_up: "bad" } }]) {
+    const data = decodeCatalog({ ...prices, models })
+    expect(lamaPrice(data, "m")).toEqual([1, 2, null])
+    expect(lamaStatus(data.models.m)).toBe("unknown")
+  }
 })

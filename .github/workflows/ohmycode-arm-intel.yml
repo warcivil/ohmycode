@@ -1,7 +1,7 @@
 name: OhMyCode Apple Silicon cross build
 on:
   push:
-    branches: [omc-39-build]
+    branches: [omc-40-build]
     paths: [".github/workflows/ohmycode-arm-intel.yml"]
   workflow_dispatch:
 permissions:
@@ -20,9 +20,9 @@ jobs:
     timeout-minutes: 45
     env:
       OHMYCODE_BUILD_CHANNEL: prod
-      OHMYCODE_BUILD_VERSION: 2.0.24-ohmycode.39
+      OHMYCODE_BUILD_VERSION: 2.0.24-ohmycode.40
       OPENCODE_CHANNEL: prod
-      OPENCODE_VERSION: 2.0.24-ohmycode.39
+      OPENCODE_VERSION: 2.0.24-ohmycode.40
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
       NODE_OPTIONS: --max-old-space-size=6144
     steps:

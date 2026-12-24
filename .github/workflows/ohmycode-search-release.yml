@@ -4,7 +4,7 @@ run-name: OhMyCode build only — ${{ github.ref_name }}
 on:
   workflow_dispatch:
   push:
-    branches: [omc-39-build]
+    branches: [omc-40-build]
     paths:
       - ".github/workflows/ohmycode-search-release.yml"
       - ".github/actions/setup-bun/**"
@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 60
     env:
       OHMYCODE_BUILD_CHANNEL: prod
-      OHMYCODE_BUILD_VERSION: 2.0.24-ohmycode.39
+      OHMYCODE_BUILD_VERSION: 2.0.24-ohmycode.40
       OPENCODE_CHANNEL: prod
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
       NODE_OPTIONS: --max-old-space-size=6144
@@ -135,9 +135,9 @@ jobs:
     timeout-minutes: 45
     env:
       OHMYCODE_BUILD_CHANNEL: prod
-      OHMYCODE_BUILD_VERSION: 2.0.24-ohmycode.39
+      OHMYCODE_BUILD_VERSION: 2.0.24-ohmycode.40
       OPENCODE_CHANNEL: prod
-      OPENCODE_VERSION: 2.0.24-ohmycode.39
+      OPENCODE_VERSION: 2.0.24-ohmycode.40
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5

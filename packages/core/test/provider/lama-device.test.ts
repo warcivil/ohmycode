@@ -13,8 +13,12 @@ test("device proof binds body and key, with fresh nonces and no third-party leak
   const key = "sk-lama-test"
   const request = new Request("https://ohmylama.ru/v1/chat/completions", { method:"POST", headers:{authorization:"Bearer " + key}, body:'{"model":"gpt-6.1-sol"}' })
   expect((await signDeviceRequest(request,folder)).headers.has("x-ohmycode-signature")).toBe(false)
+  expect((await signDeviceRequest(request,folder)).headers.has("x-ohmycode-routes")).toBe(false)
   await bindDeviceKey(key,folder)
   const signed = await signDeviceRequest(request,folder)
+  expect(signed.headers.get("x-ohmycode-routes")).toBe("1")
+  const account = new Request("https://ohmylama.ru/v1/account", {headers: request.headers})
+  expect((await signDeviceRequest(account,folder)).headers.get("x-ohmycode-routes")).toBe("1")
   const hash = (s:string) => createHash("sha256").update(s).digest("hex")
   const payload = ["ohmycode-v1",signed.headers.get("x-ohmycode-time"),signed.headers.get("x-ohmycode-nonce"),"POST","/v1/chat/completions",hash(await signed.clone().text()),hash(key)].join("\n")
   const pem = await readFile(path.join(folder,"signing.pem"),"utf8")

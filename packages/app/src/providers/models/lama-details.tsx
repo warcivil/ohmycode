@@ -46,8 +46,17 @@ export function LamaPrices(props: { model: string; provider?: string; detailed?:
   const account = useLamaAccount(() => props.provider === "ohmylama")
   const fixed = () => catalog?.prices()?.request_prices_rub?.[props.model]
 
+  const primary = () => {
+    const data = account.data
+    const id = data?.status === "ready" ? data.desktop_routes?.[props.model]?.[0] : undefined
+    return id && catalog?.ids(props.model).includes(id) ? id : undefined
+  }
+
   const prices = () => {
     const data = account.data
+
+    const route = primary()
+    if (route) return lamaPrice(catalog?.prices(), props.model + "-" + route)
 
     return (
       (!account.isError && data?.status === "ready" ? data.desktop_prices?.[props.model] : undefined) ??
@@ -85,6 +94,7 @@ export function LamaPrices(props: { model: string; provider?: string; detailed?:
             price: new Intl.NumberFormat(language.intl(), { style: "currency", currency: "RUB" }).format(fixed() ?? 0),
           })}
         >
+          <Show when={primary()}>{(id) => language.t("lama.routes.route", { n: id().slice(1) }) + " · "}</Show>
           <Show when={prices()} fallback={placeholder()}>
             {(price) => (
               <Show

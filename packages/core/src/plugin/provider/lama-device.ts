@@ -35,6 +35,10 @@ export async function signDeviceRequest(request: Request, folder = directory()) 
   const body = new Uint8Array(await request.clone().arrayBuffer())
   const payload = ["ohmycode-v1", timestamp, nonce, request.method.toUpperCase(), url.pathname + url.search, hash(body), hash(key)].join("\n")
   const headers = new Headers(request.headers)
+  // Only new clients opt in. The server independently verifies the device proof.
+  if (url.pathname === "/v1/chat/completions" || url.pathname === "/v1/account") {
+    headers.set("x-ohmycode-routes", "1")
+  }
   headers.set("x-ohmycode-time", timestamp)
   headers.set("x-ohmycode-nonce", nonce)
   headers.set("x-ohmycode-signature", sign(null, Buffer.from(payload), privateKey).toString("base64"))

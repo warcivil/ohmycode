@@ -1,4 +1,5 @@
 import { LamaAccountControl } from "@/providers/models/lama-account"
+import { LamaRoutes } from "@/providers/models/lama-routes"
 import { LamaStatusDot } from "@/providers/models/lama-details"
 import { Show, createMemo } from "solid-js"
 import { createMediaQuery } from "@solid-primitives/media"
@@ -141,6 +142,9 @@ function ComposerModelControl(props: {
           />
         </Show>
       </Tooltip>
+      <Show when={props.provider?.id === "ohmylama" && props.model.current()?.id} keyed>
+        {(id) => <LamaRoutes model={id} />}
+      </Show>
     </Show>
   )
 }

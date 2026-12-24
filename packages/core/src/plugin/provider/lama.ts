@@ -1,4 +1,4 @@
-import { LamaAccountRpc } from "@opencode/schema/lama-account"
+import { DesktopRoutes, LamaAccountRpc, SavedOrder } from "@opencode/schema/lama-account"
 import { define } from "@opencode/plugin/effect/plugin"
 import { Effect, Schema, Schedule, Semaphore } from "effect"
 import { Path } from "@opencode/util/global"
@@ -119,6 +119,23 @@ export const LamaPlugin = define({
             Effect.map((updated) => ({ updated })),
             Effect.catch(() => Effect.succeed({ updated: false })),
           ),
+        saveRoutes: (input) =>
+          Effect.gen(function* () {
+            const saved = (yield* credentials.list(Integration.ID.make(providerID))).at(-1)?.value
+            const key = saved?.type === "key" ? saved.key : saved?.type === "oauth" ? saved.access : process.env.LAMA_API_KEY
+            if (!key) return { saved: false }
+            const response = yield* Effect.tryPromise((signal) =>
+              deviceFetch(`${root}/v1/account/routes/${encodeURIComponent(input.model)}`, {
+                method: "PUT",
+                headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+                body: JSON.stringify({ order: input.order }),
+                signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+                redirect: "error",
+              }),
+            )
+            if (!response.ok) return { saved: false }
+            return yield* Effect.tryPromise(() => response.json()).pipe(Effect.flatMap(Schema.decodeUnknownEffect(SavedOrder)))
+          }).pipe(Effect.catch(() => Effect.succeed({ saved: false }))),
         transcribe: (input) => Effect.gen(function* () {
           const saved = (yield* credentials.list(Integration.ID.make(providerID))).at(-1)?.value
           const key = saved?.type === "key" ? saved.key : saved?.type === "oauth" ? saved.access : process.env.LAMA_API_KEY
@@ -168,6 +185,7 @@ export const LamaPlugin = define({
                   Schema.Struct({
                     balance: Schema.NumberFromString,
                     currency: Schema.Literal("RUB"),
+                    desktop_routes: Schema.optional(DesktopRoutes),
                     desktop_prices: Schema.optional(Schema.Record(Schema.String, Schema.Array(Schema.Finite))),
                   }),
                 ),

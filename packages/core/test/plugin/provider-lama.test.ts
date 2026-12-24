@@ -139,7 +139,7 @@ it.live("account RPC uses the active credential and never returns its secret", (
       const original = globalThis.fetch
       const authorization: string[] = []
       const replies = [
-        Response.json({ balance: "12.34", currency: "RUB" }),
+        Response.json({ balance: "12.34", currency: "RUB", desktop_routes: {"gpt-6.2-sol":["r2"]} }),
         Response.json({ balance: "0.00", currency: "RUB" }),
         new Response(null, { status: 401 }),
         new Response(null, { status: 503 }),
@@ -148,6 +148,12 @@ it.live("account RPC uses the active credential and never returns its secret", (
         async (input: string | URL | Request, init?: RequestInit) => {
           const url = input instanceof Request ? input.url : String(input)
           if (url.endsWith("/api/models/desktop")) return new Response(null, { status: 503 })
+          if (url.endsWith("/v1/account/routes/gpt-6.2-sol") && input instanceof Request) {
+            expect(input.method).toBe("PUT")
+            expect(input.headers.get("authorization")).toBe("Bearer sk-lama-first")
+            expect(await input.json()).toEqual({order: ["r2"]})
+            return Response.json({saved:true})
+          }
           expect(url).toBe("https://ohmylama.ru/v1/account")
           const headers = input instanceof Request ? input.headers : new Headers(init?.headers)
           authorization.push(headers.get("Authorization") ?? "")
@@ -171,6 +177,7 @@ it.live("account RPC uses the active credential and never returns its secret", (
         expect(yield* rpc.call("ohmycode.account", "get", {})).toEqual({
           status: "ready",
           balance: 12.34,
+          desktop_routes: {"gpt-6.2-sol":["r2"]},
           currency: "RUB",
         })
         yield* credentials.create({
@@ -186,6 +193,7 @@ it.live("account RPC uses the active credential and never returns its secret", (
         })
         expect(yield* rpc.call("ohmycode.account", "get", {})).toEqual({ status: "ready", balance: 0, currency: "RUB" })
         yield* credentials.activate(first.id)
+        expect(yield* rpc.call("ohmycode.account", "saveRoutes", {model:"gpt-6.2-sol",order:["r2"]})).toEqual({saved:true})
         expect(yield* rpc.call("ohmycode.account", "get", {})).toEqual({ status: "invalid-key" })
         expect(yield* rpc.call("ohmycode.account", "get", {})).toEqual({ status: "unavailable" })
         expect(authorization).toEqual([
