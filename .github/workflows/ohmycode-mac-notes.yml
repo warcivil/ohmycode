@@ -1,7 +1,7 @@
 name: Publish verified OhMyCode macOS packages
 on:
   push:
-    branches: [request-price]
+    branches: [omc-39-release]
     paths: [".github/workflows/ohmycode-mac-notes.yml"]
 permissions:
   actions: read
@@ -13,13 +13,13 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      BUILD_RUN: '48391200528'
-      TAG: ohmycode-2.0.24-ohmycode.36-experimental
+      BUILD_RUN: '51350287619'
+      TAG: ohmycode-2.0.24-ohmycode.39-experimental
     steps:
       - name: Verify source and download signed builds
         run: |
           set -euo pipefail
-          gh run watch "$BUILD_RUN" --repo "$GH_REPO" || true
+          gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" | jq -e '.conclusion=="success" and .head_branch=="omc-39-build" and .head_sha=="01f2059c2e7fe94a02611506b945b83f9c137851"'
           sha=$(gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" --jq .head_sha)
           test "$sha" = "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)"
           gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN/jobs" > jobs.json
@@ -31,7 +31,7 @@ jobs:
       - name: Publish experimental downloads
         run: |
           set -euo pipefail
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --prerelease --title "OhMyCode 2.0.24-ohmycode.36 — experimental macOS" --notes 'Добавлена поддержка оплаты за запрос. Intel — проверены подпись и запуск ядра. Для Apple Silicon проверены архитектура и подпись. Запуск на M-чипе ещё не проверен. Подпись ad-hoc, без нотариализации Apple.'
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --prerelease --title "OhMyCode 2.0.24-ohmycode.39 — experimental macOS" --notes 'Экспериментальная сборка OhMyCode .39 для macOS. Intel — проверены подпись и запуск ядра. Для Apple Silicon проверены архитектура и подпись. Запуск на M-чипе ещё не проверен. Подпись ad-hoc, без нотариализации Apple.'
           for f in assets/*/*; do
             name=$(basename "$f")
             if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq "$name"; then
