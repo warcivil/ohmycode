@@ -1,7 +1,7 @@
 name: Publish verified OhMyCode macOS packages
 on:
   push:
-    branches: [request-price]
+    branches: [omc-40-release]
     paths: [".github/workflows/ohmycode-mac-notes.yml"]
 permissions:
   actions: read
@@ -13,13 +13,13 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      BUILD_RUN: '48391200528'
-      TAG: ohmycode-2.0.24-ohmycode.36-experimental
+      BUILD_RUN: '51667733973'
+      TAG: ohmycode-2.0.24-ohmycode.40-experimental
     steps:
       - name: Verify source and download signed builds
         run: |
           set -euo pipefail
-          gh run watch "$BUILD_RUN" --repo "$GH_REPO" || true
+          gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" | jq -e '.conclusion=="success" and .head_branch=="omc-40-build" and .head_sha=="d825d232d6ff498929b3720a05810dede201dcaf"'
           sha=$(gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" --jq .head_sha)
           test "$sha" = "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)"
           gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN/jobs" > jobs.json
@@ -31,7 +31,8 @@ jobs:
       - name: Publish experimental downloads
         run: |
           set -euo pipefail
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --prerelease --title "OhMyCode 2.0.24-ohmycode.36 — experimental macOS" --notes 'Добавлена поддержка оплаты за запрос. Intel — проверены подпись и запуск ядра. Для Apple Silicon проверены архитектура и подпись. Запуск на M-чипе ещё не проверен. Подпись ad-hoc, без нотариализации Apple.'
+          printf '%s\n' '- **Маршруты рядом с выбором модели**. Кнопка «Маршруты» показывает, сколько вариантов доступно. Оставьте автоматический выбор или задайте свой порядок и отключите лишние маршруты. Настройки сохраняются для этого устройства.' '- **Цены и доступность**. Сравнивайте цены на вход, выход и кэш, время до первого токена и доступность за сутки, неделю и месяц. Если основной маршрут недоступен, проверьте тариф резерва. Оплата идёт по тарифу ответившего маршрута.' '- **Быстрее открывается список моделей**. Цены и статусы загружаются одним запросом. При повторном запуске приложение сразу показывает цены, сохранённые за последние 15 минут.' '' 'Экспериментальная сборка OhMyCode .40 для macOS. Intel — проверены подпись и запуск ядра. Для Apple Silicon проверены архитектура и подпись. Запуск на M-чипе ещё не проверен. Подпись ad-hoc, без нотариализации Apple.' > notes.txt
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --prerelease --title "OhMyCode 2.0.24-ohmycode.40 — experimental macOS" --notes-file notes.txt
           for f in assets/*/*; do
             name=$(basename "$f")
             if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq "$name"; then
