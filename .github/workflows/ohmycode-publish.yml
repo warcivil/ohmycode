@@ -5,9 +5,9 @@ on:
       run_id:
         description: Successful OhMyCode Windows build run ID
         required: true
-        default: "52854000050"
+        default: "52861277266"
   push:
-    branches: [omc-41-release]
+    branches: [omc-42-release]
     paths: [".github/workflows/ohmycode-publish.yml"]
 permissions:
   actions: read
@@ -22,7 +22,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      BUILD_RUN: ${{ inputs.run_id || '52854000050' }}
+      BUILD_RUN: ${{ inputs.run_id || '52861277266' }}
     steps:
       - name: Wait for the matching build and tests
         run: |
@@ -45,8 +45,8 @@ jobs:
           jobs=json.load(open('jobs.json'))['jobs']
           steps={s['name']:s['conclusion'] for j in jobs if j['name']=='installer' for s in j['steps']}
           assert all(steps[s]=='success' for s in ('Build Windows prod installer','Verify installed bundled server','Upload prod installer'))
-          assert r['head_branch']=='omc-41-build' and r['event']=='push'
-          assert r['conclusion']=='success' and r['head_sha']=='accf1e019ac98f0dc37715cfd49c59259e1ecac0'
+          assert r['head_branch']=='omc-42-build' and r['event']=='push'
+          assert r['conclusion']=='success' and r['head_sha']=='2e668943ac5cc4970092403139eddc9ba37c5d52'
           assert r['path']=='.github/workflows/ohmycode-search-release.yml'
           with open(os.environ['GITHUB_ENV'],'a') as f:
               f.write('BUILD_SHA='+r['head_sha']+'\n')
@@ -54,8 +54,8 @@ jobs:
           gh run download "$BUILD_RUN" --repo "$GH_REPO" --name ohmycode-prod-windows-x64 --dir assets
           gh run download "$BUILD_RUN" --repo "$GH_REPO" --name ohmycode-linux-x64 --dir assets
           (cd assets && sha256sum -c SHA256SUMS-WINDOWS.txt && sha256sum -c SHA256SUMS-linux.txt)
-          test -s assets/ohmycode-prod-2.0.24-ohmycode.41-linux-amd64.deb
-          test -s assets/ohmycode-prod-2.0.24-ohmycode.41-linux-x64.pacman
+          test -s assets/ohmycode-prod-2.0.24-ohmycode.42-linux-amd64.deb
+          test -s assets/ohmycode-prod-2.0.24-ohmycode.42-linux-x64.pacman
       - name: Verify installer manifest
         run: |
           python3 - <<'PY'
@@ -65,7 +65,7 @@ jobs:
           manifest=(root/'latest.yml').read_text()
           version=re.search(r'^version: (\S+)',manifest,re.M).group(1)
           assert re.fullmatch(r'2\.0\.24-ohmycode\.\d+',version)
-          assert version=='2.0.24-ohmycode.41'
+          assert version=='2.0.24-ohmycode.42'
           name='ohmycode-prod-'+version+'-win-x64.exe'
           data=(root/name).read_bytes()
           digest=base64.b64encode(hashlib.sha512(data).digest()).decode()
@@ -86,6 +86,7 @@ jobs:
         run: |
           set -euo pipefail
           cat >notes.txt <<'NOTES'
+          - У моделей без отдельного ID маршрута, включая Claude Sonnet 5.6, появилась карточка с тарифом и доступностью. Для платных за запрос моделей указана цена в рублях.
           - **Кэш за сутки.** Рядом со временем до первого токена видно, какая доля входных токенов прочитана из кэша на выбранном маршруте. Прочерк означает, что статистики нет.
           - **Автоматический выбор.** Доступные маршруты идут в порядке расчётной стоимости. Номера маршрутов и ваш ручной порядок сохраняются.
           - **Карточки маршрутов.** Цены и доступность видны даже у моделей с одним маршрутом. Базовый маршрут отмечен отдельно. Минимальное списание показывается с точностью до 0,0001 ₽.

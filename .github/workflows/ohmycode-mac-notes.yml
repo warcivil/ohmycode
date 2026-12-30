@@ -1,7 +1,7 @@
 name: Publish verified OhMyCode macOS packages
 on:
   push:
-    branches: [omc-41-release]
+    branches: [omc-42-release]
     paths: [".github/workflows/ohmycode-mac-notes.yml"]
 permissions:
   actions: read
@@ -13,8 +13,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      BUILD_RUN: '52854000046'
-      TAG: ohmycode-2.0.24-ohmycode.41-experimental
+      BUILD_RUN: '52861277366'
+      TAG: ohmycode-2.0.24-ohmycode.42-experimental
     steps:
       - name: Wait for the matching build and tests
         run: |
@@ -29,7 +29,7 @@ jobs:
       - name: Verify source and download signed builds
         run: |
           set -euo pipefail
-          gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" | jq -e '.conclusion=="success" and .head_branch=="omc-41-build" and .head_sha=="accf1e019ac98f0dc37715cfd49c59259e1ecac0"'
+          gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" | jq -e '.conclusion=="success" and .head_branch=="omc-42-build" and .head_sha=="2e668943ac5cc4970092403139eddc9ba37c5d52"'
           sha=$(gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" --jq .head_sha)
           echo "BUILD_SHA=$sha" >> "$GITHUB_ENV"
           gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN/jobs" > jobs.json
@@ -42,6 +42,7 @@ jobs:
         run: |
           set -euo pipefail
           cat >notes.txt <<'NOTES'
+          - У моделей без отдельного ID маршрута, включая Claude Sonnet 5.6, появилась карточка с тарифом и доступностью. Для платных за запрос моделей указана цена в рублях.
           - **Кэш за сутки.** Рядом со временем до первого токена видно, какая доля входных токенов прочитана из кэша на выбранном маршруте. Прочерк означает, что статистики нет.
           - **Автоматический выбор.** Доступные маршруты идут в порядке расчётной стоимости. Номера маршрутов и ваш ручной порядок сохраняются.
           - **Карточки маршрутов.** Цены и доступность видны даже у моделей с одним маршрутом. Базовый маршрут отмечен отдельно. Минимальное списание показывается с точностью до 0,0001 ₽.
@@ -52,7 +53,7 @@ jobs:
             gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$BUILD_SHA" >/dev/null
           fi
           test "$BUILD_SHA" = "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)"
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --prerelease --title "OhMyCode 2.0.24-ohmycode.41 — experimental macOS" --notes-file notes.txt
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --prerelease --title "OhMyCode 2.0.24-ohmycode.42 — experimental macOS" --notes-file notes.txt
           for f in assets/*/*; do
             name=$(basename "$f")
             if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq "$name"; then
