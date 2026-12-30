@@ -1,8 +1,10 @@
-name: OhMyCode Apple Silicon cross build
+name: OhMyCode experimental macOS builds
 on:
   push:
     branches: [omc-40-build]
-    paths: [".github/workflows/ohmycode-arm-intel.yml"]
+    paths:
+      - .github/workflows/ohmycode-arm-intel.yml
+      - packages/desktop/resources/entitlements.adhoc.plist
   workflow_dispatch:
 permissions:
   contents: read
@@ -41,8 +43,13 @@ jobs:
 
       - name: Package test installers with ad-hoc signing
         working-directory: packages/desktop
-        run: bun run package:mac -- --${{ matrix.arch }} --publish never -c.mac.identity=- -c.mac.notarize=false
-      - name: Verify bundled CLI and signature
+        # An ad-hoc signature has no Apple Team ID. Keep this exception out of Developer ID builds.
+        run: >-
+          bun run package:mac -- --${{ matrix.arch }} --publish never
+          -c.mac.identity=- -c.mac.notarize=false
+          -c.mac.entitlements=resources/entitlements.adhoc.plist
+          -c.mac.entitlementsInherit=resources/entitlements.adhoc.plist
+      - name: Verify bundled CLI, Electron runtime and signatures
         shell: bash
         run: |
           set -euo pipefail
@@ -54,7 +61,15 @@ jobs:
           test "$(lipo -archs "$cli")" = "$expected"
           test "$(lipo -archs "$app/Contents/MacOS/OhMyCode")" = "$expected"
           codesign --verify --deep --strict "$app"
-          if [[ "${{ matrix.arch }}" == x64 ]]; then test "$("$cli" --version)" = "opencode v$OPENCODE_VERSION"; fi
+          # Static signature checks alone miss dyld rejecting Electron at launch.
+          for target in "$app" "$app"/Contents/Frameworks/"OhMyCode Helper"*.app; do
+            codesign -d --entitlements - --xml "$target" > "$RUNNER_TEMP/entitlements.plist"
+            test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.cs.disable-library-validation' "$RUNNER_TEMP/entitlements.plist")" = true
+          done
+          if [[ "$(uname -m)" == "$expected" ]]; then
+            test "$("$cli" --version)" = "opencode v$OPENCODE_VERSION"
+            ELECTRON_RUN_AS_NODE=1 "$app/Contents/MacOS/OhMyCode" -e 'if (!process.versions.electron) process.exit(1)'
+          fi
           file "$cli"
           python3 - <<'PY'
           import pathlib,hashlib
