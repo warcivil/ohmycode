@@ -32,7 +32,9 @@ export function LamaRoutes(props: { model: string }) {
   const client = useQueryClient()
   const [open, setOpen] = createSignal(false)
   const orders = () => (account.data?.status === "ready" && !account.isError ? account.data.desktop_routes : undefined)
-  const order = createMemo(() => (orders()?.[props.model] ?? []).filter((id) => ids().includes(id)))
+  const order = createMemo(() =>
+    ids().length <= 1 ? [] : (orders()?.[props.model] ?? []).filter((id) => ids().includes(id)),
+  )
   const active = () => (order().length ? order() : ids())
   const health = (id: string) => catalog.state(props.model, id)
   const count = () => active().filter((id) => online(health(id))).length
@@ -55,7 +57,7 @@ export function LamaRoutes(props: { model: string }) {
     return true
   }
   return (
-    <Show when={ids().length > 1}>
+    <Show when={ids().length > 0}>
       <button
         type="button"
         class="omc-routes"
@@ -68,7 +70,7 @@ export function LamaRoutes(props: { model: string }) {
         <RouteIcon name="route" size={15} />
         {language.t("lama.routes.title")} {unknown() ? "?" : count()}/{active().length}
       </button>
-      <Show when={open() && JSON.stringify([props.model, ids(), order(), !!orders()])} keyed>
+      <Show when={open() && JSON.stringify([props.model, ids().slice().sort(), order(), !!orders()])} keyed>
         {(_ids) => (
           <RouteDialog
             model={props.model}
@@ -100,12 +102,13 @@ function RouteDialog(props: {
   const key = "lama.routeLayout." + props.model
   const initial = props.order
   const previous = sessionStorage.getItem(key)?.split(",") ?? []
-  const layout = routeLayout(props.ids, initial, previous)
+  const multiple = props.ids.length > 1
+  const layout = routeLayout(props.ids, initial, initial.length ? previous : [])
   const [draft, set] = createStore({
     manual: !!initial.length,
     layout,
     disabled: initial.length ? layout.filter((id) => !initial.includes(id)) : [],
-    selected: initial[0] ?? layout[0],
+    selected: initial[0] ?? props.ids[0],
     long: false,
     common: false,
     saving: false,
@@ -131,7 +134,8 @@ function RouteDialog(props: {
   const hint = () => {
     if (!available().length)
       return t(unknown() ? "lama.routes.missing" : enabled().length === 1 ? "lama.routes.offline" : "lama.routes.none")
-    if (!draft.manual) return t("lama.routes.automatic")
+    if (!multiple) return t("lama.routes.single")
+    if (!draft.manual) return t("lama.routes.byPrice")
     if (enabled().length === 1) return t("lama.routes.only")
     if (warn()) return t("lama.routes.warn", { route: label(available()[0]) })
     return t("lama.routes.hint")
@@ -185,7 +189,7 @@ function RouteDialog(props: {
           v,
         )
   const amount = () =>
-    new Intl.NumberFormat(language.intl(), { style: "currency", currency: "RUB" }).format(
+    new Intl.NumberFormat(language.intl(), { style: "currency", currency: "RUB", maximumFractionDigits: 4 }).format(
       rates()?.minimum_rub?.[alias()] ?? 0.01,
     )
   const row = () => catalog.health(props.model)
@@ -256,14 +260,19 @@ function RouteDialog(props: {
                 {t("lama.routes.available", { online: unknown() ? "?" : available().length, total: enabled().length })}
               </span>
             </h3>
-            <div class="modes">
-              <button aria-pressed={!draft.manual} onClick={() => set("manual", false)}>
-                {t("lama.routes.auto")}
-              </button>
-              <button aria-pressed={draft.manual} onClick={() => set("manual", true)}>
-                {t("lama.routes.manual")}
-              </button>
-            </div>
+            <Show when={multiple}>
+              <div class="modes">
+                <button
+                  aria-pressed={!draft.manual}
+                  onClick={() => set({ manual: false, selected: props.ids[0], common: false })}
+                >
+                  {t("lama.routes.auto")}
+                </button>
+                <button aria-pressed={draft.manual} onClick={() => set("manual", true)}>
+                  {t("lama.routes.manual")}
+                </button>
+              </div>
+            </Show>
             <p class="hint" role="status" classList={{ warning: warn() || (!available().length && !unknown()) }}>
               {hint()}
             </p>
@@ -309,10 +318,17 @@ function RouteDialog(props: {
                         </Show>
                         <button class="inspect" aria-pressed={draft.selected === id} onClick={() => inspect(id)}>
                           <span class="identity">
-                            <strong>{label(id)}</strong>
+                            <strong>
+                              {label(id)}
+                              <Show when={row()?.providers?.[id]?.is_base}>
+                                <small class="base">{t("lama.routes.base")}</small>
+                              </Show>
+                            </strong>
                             <span class="role">
                               {!draft.manual
-                                ? t("lama.routes.auto")
+                                ? multiple
+                                  ? t("lama.routes.auto")
+                                  : null
                                 : pos() < 0
                                   ? t("lama.routes.off")
                                   : pos() === 0
@@ -324,50 +340,52 @@ function RouteDialog(props: {
                           <RouteIcon name="next" />
                         </button>
                       </div>
-                      <Show
-                        when={draft.manual}
-                        fallback={
-                          <button
-                            class="choose"
-                            onClick={() => {
-                              set({ manual: true, disabled: [], layout: [id, ...props.ids.filter((x) => x !== id)] })
-                              inspect(id)
-                            }}
-                          >
-                            {t("lama.routes.choose")}
-                          </button>
-                        }
-                      >
-                        <div class="controls">
-                          <button
-                            class="bump"
-                            disabled={i() === 0}
-                            aria-label={t("lama.routes.moveUp", { route: label(id) })}
-                            onClick={() => move(id, i() - 1)}
-                          >
-                            <RouteIcon name="up" />
-                          </button>
-                          <button
-                            class="bump"
-                            disabled={i() === order().length - 1}
-                            aria-label={t("lama.routes.moveDown", { route: label(id) })}
-                            onClick={() => move(id, i() + 1)}
-                          >
-                            <RouteIcon name="down" />
-                          </button>
-                          <button
-                            class="toggle"
-                            role="switch"
-                            aria-label={label(id)}
-                            aria-checked={pos() >= 0}
-                            disabled={locked()}
-                            title={locked() ? t("lama.routes.lock") : undefined}
-                            onClick={() => toggle(id)}
-                          >
-                            {t(pos() >= 0 ? "lama.routes.on" : "lama.routes.disabled")}
-                            <span />
-                          </button>
-                        </div>
+                      <Show when={multiple}>
+                        <Show
+                          when={draft.manual}
+                          fallback={
+                            <button
+                              class="choose"
+                              onClick={() => {
+                                set({ manual: true, disabled: [], layout: [id, ...props.ids.filter((x) => x !== id)] })
+                                inspect(id)
+                              }}
+                            >
+                              {t("lama.routes.choose")}
+                            </button>
+                          }
+                        >
+                          <div class="controls">
+                            <button
+                              class="bump"
+                              disabled={i() === 0}
+                              aria-label={t("lama.routes.moveUp", { route: label(id) })}
+                              onClick={() => move(id, i() - 1)}
+                            >
+                              <RouteIcon name="up" />
+                            </button>
+                            <button
+                              class="bump"
+                              disabled={i() === order().length - 1}
+                              aria-label={t("lama.routes.moveDown", { route: label(id) })}
+                              onClick={() => move(id, i() + 1)}
+                            >
+                              <RouteIcon name="down" />
+                            </button>
+                            <button
+                              class="toggle"
+                              role="switch"
+                              aria-label={label(id)}
+                              aria-checked={pos() >= 0}
+                              disabled={locked()}
+                              title={locked() ? t("lama.routes.lock") : undefined}
+                              onClick={() => toggle(id)}
+                            >
+                              {t(pos() >= 0 ? "lama.routes.on" : "lama.routes.disabled")}
+                              <span />
+                            </button>
+                          </div>
+                        </Show>
                       </Show>
                     </li>
                   )
@@ -484,6 +502,16 @@ function RouteDialog(props: {
                     }).format((status()?.ttft_ms ?? 0) / 1000)
                   : "—"}
               </strong>
+              <Show when={!draft.common}>
+                <span class="cache" title={t("lama.routes.cacheHint")}>
+                  {t("lama.routes.cache")}
+                  <strong>
+                    {status()?.cache_read_pct == null
+                      ? "—"
+                      : status()?.cache_read_pct?.toLocaleString(language.intl(), { maximumFractionDigits: 2 }) + "%"}
+                  </strong>
+                </span>
+              </Show>
             </div>
             <p>
               {status()?.checked_at
@@ -499,9 +527,11 @@ function RouteDialog(props: {
                 ? "lama.routes.failed"
                 : draft.copied
                   ? "lama.routes.copied"
-                  : props.writable
-                    ? "lama.routes.device"
-                    : "lama.routes.readonly",
+                  : !multiple
+                    ? t("lama.routes.unit")
+                    : props.writable
+                      ? "lama.routes.device"
+                      : "lama.routes.readonly",
             )}
           </span>
           <button class="done" disabled={draft.saving || (!props.writable && dirty())} onClick={done}>

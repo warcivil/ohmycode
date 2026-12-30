@@ -31,6 +31,8 @@ export const Prices = Schema.Struct({
 })
 
 const Health = Schema.Struct({
+  is_base: Schema.optional(Schema.Boolean),
+  cache_read_pct: Schema.optional(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
   history: Schema.optional(Schema.Record(Schema.String, Schema.NullOr(History))),
   is_up: Schema.NullOr(Schema.Boolean),
   ttft_ms: Schema.NullOr(Schema.Number),
@@ -41,6 +43,7 @@ const Health = Schema.Struct({
 
 const ModelHealth = Schema.Struct({
   ...Health.fields,
+  auto_order: Schema.optional(Schema.Array(Schema.String)),
   providers: Schema.optional(Schema.Record(Schema.String, Health)),
 })
 
@@ -59,9 +62,9 @@ export function decodeCatalog(input: unknown): typeof Prices.Type & typeof Statu
   }
 }
 
-export function routeIds(catalog: typeof Prices.Type | undefined, model: string) {
+export function routeIds(catalog: (typeof Prices.Type & Partial<typeof Status.Type>) | undefined, model: string) {
   const routes = catalog?.routes?.[model] ?? {}
-  return Object.keys(routes)
+  const ids = Object.keys(routes)
     .filter(
       (id) =>
         /^r[1-9]\d*$/.test(id) &&
@@ -70,6 +73,8 @@ export function routeIds(catalog: typeof Prices.Type | undefined, model: string)
         catalog?.prices[routes[id]]?.[1] != null,
     )
     .sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)))
+  const auto = catalog?.models?.[model]?.auto_order ?? []
+  return [...new Set([...auto.filter((id) => ids.includes(id)), ...ids])]
 }
 
 export function routeLayout(ids: readonly string[], order: readonly string[], previous: readonly string[] = []) {

@@ -518,7 +518,18 @@ dialog.omc-routing {
     transform: translateY(-2px);
     filter: brightness(1.18);
   }
+  .base {
+    margin-left: 6px;
+    color: var(--accent);
+  }
+  .cache {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+  }
   .ttft {
+    flex-wrap: wrap;
     gap: 9px;
     margin-top: 14px;
   }

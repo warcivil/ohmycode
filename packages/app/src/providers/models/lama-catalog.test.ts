@@ -89,3 +89,28 @@ test("invalid or missing status never hides prices or fabricates availability", 
     expect(lamaStatus(data.models.m)).toBe("unknown")
   }
 })
+
+test("Auto follows the current service order without renumbering, duplicating or hiding valid routes", () => {
+  const row = { checked_at: null, ttft_ms: null, is_up: null }
+  const ids = ["r1", "r2", "r3"]
+  const catalog = decodeCatalog({
+    unit: "USD/1M tokens",
+    usd_rub_rate: 100,
+    prices: Object.fromEntries(ids.map((id) => ["m-" + id, [0.1, 1]])),
+    routes: { m: Object.fromEntries(ids.map((id) => [id, "m-" + id])) },
+    models: {
+      m: {
+        ...row,
+        auto_order: ["r3", "r4", "r3", "r1"],
+        providers: { r1: { ...row, cache_read_pct: 0, is_base: true }, r3: { ...row, cache_read_pct: 72.25 } },
+      },
+    },
+  })
+  const routes = routeIds(catalog, "m")
+  expect(routes).toEqual(["r3", "r1", "r2"])
+  expect(routeLayout(routes, ["r2", "r1"])).toEqual(["r2", "r1", "r3"])
+  expect(catalog.models.m.providers?.r1.is_base).toBe(true)
+  expect(catalog.models.m.providers?.r1.cache_read_pct).toBe(0)
+  expect(catalog.models.m.providers?.r3.cache_read_pct).toBe(72.25)
+  expect(catalog.models.m.cache_read_pct).toBeUndefined()
+})
