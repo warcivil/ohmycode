@@ -18,11 +18,22 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 100
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       BUILD_RUN: ${{ inputs.run_id || '52854000050' }}
     steps:
+      - name: Wait for the matching build and tests
+        run: |
+          set -euo pipefail
+          for attempt in {1..150}; do
+            state=$(gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" --jq '.status')
+            if [[ "$state" = completed ]]; then exit 0; fi
+            sleep 30
+          done
+          echo "::error::Build has not completed. No release was published."
+          exit 1
       - name: Verify build provenance and download artifact
         run: |
           set -euo pipefail
@@ -79,6 +90,9 @@ jobs:
           - **Автоматический выбор.** Доступные маршруты идут в порядке расчётной стоимости. Номера маршрутов и ваш ручной порядок сохраняются.
           - **Карточки маршрутов.** Цены и доступность видны даже у моделей с одним маршрутом. Базовый маршрут отмечен отдельно. Минимальное списание показывается с точностью до 0,0001 ₽.
           NOTES
+          if ! gh api "repos/$GH_REPO/git/ref/tags/ohmycode-$BUILD_VERSION" >/dev/null 2>&1; then
+            gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/ohmycode-$BUILD_VERSION" -f sha="$BUILD_SHA" >/dev/null
+          fi
           tag_sha=$(gh api "repos/$GH_REPO/git/ref/tags/ohmycode-$BUILD_VERSION" --jq '.object.sha')
           test "$tag_sha" = "$BUILD_SHA"
           # The Git tag already identifies the verified build; release creation must not retarget it.

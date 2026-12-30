@@ -9,19 +9,29 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 100
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       BUILD_RUN: '52854000046'
       TAG: ohmycode-2.0.24-ohmycode.41-experimental
     steps:
+      - name: Wait for the matching build and tests
+        run: |
+          set -euo pipefail
+          for attempt in {1..150}; do
+            state=$(gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" --jq '.status')
+            if [[ "$state" = completed ]]; then exit 0; fi
+            sleep 30
+          done
+          echo "::error::Build has not completed. No release was published."
+          exit 1
       - name: Verify source and download signed builds
         run: |
           set -euo pipefail
           gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" | jq -e '.conclusion=="success" and .head_branch=="omc-41-build" and .head_sha=="accf1e019ac98f0dc37715cfd49c59259e1ecac0"'
           sha=$(gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" --jq .head_sha)
-          test "$sha" = "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)"
+          echo "BUILD_SHA=$sha" >> "$GITHUB_ENV"
           gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN/jobs" > jobs.json
           for arch in x64 arm64; do
             jq -e --arg job "mac (macos-26-intel, $arch)" '.jobs[]|select(.name==$job)|[.steps[]|select(.name=="Verify bundled CLI, Electron runtime and signatures" or .name=="Save test packages only")|.conclusion]==["success","success"]' jobs.json
@@ -38,6 +48,10 @@ jobs:
 
           Экспериментальные сборки macOS без нотариализации Apple. Исправлен сбой загрузки Electron на Intel. На Apple Silicon проверены архитектура и подпись, запуск на устройстве пока не проверен.
           NOTES
+          if ! gh api "repos/$GH_REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$BUILD_SHA" >/dev/null
+          fi
+          test "$BUILD_SHA" = "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)"
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --prerelease --title "OhMyCode 2.0.24-ohmycode.41 — experimental macOS" --notes-file notes.txt
           for f in assets/*/*; do
             name=$(basename "$f")
