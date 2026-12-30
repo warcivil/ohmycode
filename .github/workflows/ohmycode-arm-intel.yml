@@ -1,7 +1,7 @@
 name: OhMyCode experimental macOS builds
 on:
   push:
-    branches: [omc-40-build]
+    branches: [omc-41-build]
     paths:
       - .github/workflows/ohmycode-arm-intel.yml
       - packages/desktop/resources/entitlements.adhoc.plist
@@ -22,9 +22,9 @@ jobs:
     timeout-minutes: 45
     env:
       OHMYCODE_BUILD_CHANNEL: prod
-      OHMYCODE_BUILD_VERSION: 2.0.24-ohmycode.40
+      OHMYCODE_BUILD_VERSION: 2.0.24-ohmycode.41
       OPENCODE_CHANNEL: prod
-      OPENCODE_VERSION: 2.0.24-ohmycode.40
+      OPENCODE_VERSION: 2.0.24-ohmycode.41
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
