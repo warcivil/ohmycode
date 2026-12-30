@@ -114,3 +114,19 @@ test("Auto follows the current service order without renumbering, duplicating or
   expect(catalog.models.m.providers?.r3.cache_read_pct).toBe(72.25)
   expect(catalog.models.m.cache_read_pct).toBeUndefined()
 })
+
+test("models without route aliases expose their common ID, including inherited and per-request tariffs", () => {
+  const catalog = decodeCatalog({
+    unit: "USD/1M tokens",
+    usd_rub_rate: 100,
+    prices: { "claude-sonnet-5.6": [2, 10, 0.1, 2.5, 4], minimax: [1, 2], broken: [1, 2] },
+    request_prices_rub: { fixed: 0.23 },
+    routes: { broken: { r1: "missing" } },
+    models: {},
+  })
+  for (const id of ["claude-sonnet-5.6", "minimax-m2.5", "fixed"]) {
+    expect(routeIds(catalog, id)).toEqual(["common"])
+  }
+  expect(routeIds(catalog, "broken")).toEqual([])
+  expect(routeIds(catalog, "unknown")).toEqual([])
+})

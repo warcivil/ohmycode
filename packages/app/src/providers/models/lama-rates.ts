@@ -63,7 +63,9 @@ export function decodeCatalog(input: unknown): typeof Prices.Type & typeof Statu
 }
 
 export function routeIds(catalog: (typeof Prices.Type & Partial<typeof Status.Type>) | undefined, model: string) {
-  const routes = catalog?.routes?.[model] ?? {}
+  const routes = catalog?.routes?.[model]
+  // A model sold under its common ID has no separately callable -r1 alias.
+  if (!routes) return catalog?.request_prices_rub?.[model] != null || lamaPrice(catalog, model) ? ["common"] : []
   const ids = Object.keys(routes)
     .filter(
       (id) =>

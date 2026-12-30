@@ -8,7 +8,7 @@ import { useLanguage } from "@/runtime/i18n/language"
 import { useServerSDK } from "@/runtime/server/client"
 import { useLamaAccount } from "./lama-account"
 import { useLamaCatalog } from "./lama-catalog"
-import { lamaStatus, routeLayout } from "./lama-rates"
+import { lamaPrice, lamaStatus, routeLayout } from "./lama-rates"
 import { RouteIcon } from "./route-icon"
 import gpt from "./route-icons/openai.svg"
 import glm from "./route-icons/zhipu.svg"
@@ -36,7 +36,7 @@ export function LamaRoutes(props: { model: string }) {
     ids().length <= 1 ? [] : (orders()?.[props.model] ?? []).filter((id) => ids().includes(id)),
   )
   const active = () => (order().length ? order() : ids())
-  const health = (id: string) => catalog.state(props.model, id)
+  const health = (id: string) => catalog.state(props.model, id === "common" ? undefined : id)
   const count = () => active().filter((id) => online(health(id))).length
   const unknown = () => active().some((id) => health(id) === "unknown")
   const warning = () => order().length && health(active()[0]) === "down"
@@ -123,7 +123,8 @@ function RouteDialog(props: {
     clearTimeout(timer)
     dialog.close()
   })
-  const label = (id: string) => t("lama.routes.route", { n: id.slice(1) })
+  const direct = props.ids[0] === "common"
+  const label = (id: string) => t("lama.routes.route", { n: direct ? "1" : id.slice(1) })
   const order = () => (draft.manual ? draft.layout : props.ids)
   const enabled = createMemo(() => order().filter((id) => !draft.manual || !draft.disabled.includes(id)))
   const available = () => enabled().filter((id) => online(props.health(id)))
@@ -173,14 +174,15 @@ function RouteDialog(props: {
         timer = setTimeout(() => set("copied", ""), 1400)
       })
       .catch(() => dialog.querySelector("code")?.focus())
-  const alias = () => props.model + "-" + draft.selected
+  const alias = () => (direct ? props.model : props.model + "-" + draft.selected)
   const rates = () => catalog.prices()
+  const fixed = () => rates()?.request_prices_rub?.[alias()]
   const tier = () => rates()?.long_context?.[alias()]
   const prices = () => {
     const long = tier()
     return draft.long && long
       ? [long.input, long.output, long.cache_read, long.cache_write_5m]
-      : rates()?.prices[alias()]
+      : lamaPrice(rates(), alias())
   }
   const usd = (v?: number | null) =>
     v == null
@@ -188,12 +190,12 @@ function RouteDialog(props: {
       : new Intl.NumberFormat(language.intl(), { style: "currency", currency: "USD", maximumFractionDigits: 8 }).format(
           v,
         )
-  const amount = () =>
+  const amount = (value: number) =>
     new Intl.NumberFormat(language.intl(), { style: "currency", currency: "RUB", maximumFractionDigits: 4 }).format(
-      rates()?.minimum_rub?.[alias()] ?? 0.01,
+      value,
     )
   const row = () => catalog.health(props.model)
-  const status = () => (draft.common ? row() : row()?.providers?.[draft.selected])
+  const status = () => (direct || draft.common ? row() : row()?.providers?.[draft.selected])
   const family = props.model.split("-")[0].replace(/\d+$/, "")
   const modelIcon = icons[family]
   const title = props.model
@@ -408,48 +410,65 @@ function RouteDialog(props: {
                 <small>{title}</small>
               </div>
             </div>
-            <div class="identifier">
-              <code>{alias()}</code>
-              <small>{t("lama.routes.alias")}</small>
-              {copyButton(alias())}
-            </div>
-            <p class="caption">{t("lama.routes.unit")}</p>
-            <Show when={tier()}>
-              {(value) => (
-                <div class="tiers" role="group" aria-label={t("lama.routes.tier")}>
-                  <For each={[false, true]}>
-                    {(long) => (
-                      <button aria-pressed={draft.long === long} onClick={() => set("long", long)}>
-                        {t(long ? "lama.routes.long" : "lama.routes.short", {
-                          n: value().input_tokens_above.toLocaleString(language.intl()),
-                        })}
-                      </button>
-                    )}
-                  </For>
-                </div>
-              )}
+            <Show when={!direct}>
+              <div class="identifier">
+                <code>{alias()}</code>
+                <small>{t("lama.routes.alias")}</small>
+                {copyButton(alias())}
+              </div>
             </Show>
-            <dl class="pricing" aria-live="polite">
-              <For each={["lama.input", "lama.output", "lama.cacheRead", "lama.cacheWrite"] as const}>
-                {(field, i) => (
-                  <div>
-                    <dt>{t(field)}</dt>
-                    <dd>{usd(prices()?.[i()])}</dd>
+            <Show
+              when={fixed() == null}
+              fallback={<p class="caption">{t("lama.priceRequest", { price: amount(fixed() ?? 0) })}</p>}
+            >
+              <p class="caption">{t("lama.routes.unit")}</p>
+              <Show when={tier()}>
+                {(value) => (
+                  <div class="tiers" role="group" aria-label={t("lama.routes.tier")}>
+                    <For each={[false, true]}>
+                      {(long) => (
+                        <button aria-pressed={draft.long === long} onClick={() => set("long", long)}>
+                          {t(long ? "lama.routes.long" : "lama.routes.short", {
+                            n: value().input_tokens_above.toLocaleString(language.intl()),
+                          })}
+                        </button>
+                      )}
+                    </For>
                   </div>
                 )}
-              </For>
-            </dl>
-            <p>{t("lama.routes.minimum", { amount: amount() })}</p>
+              </Show>
+              <dl class="pricing" aria-live="polite">
+                <For
+                  each={
+                    ["lama.input", "lama.output", "lama.cacheRead", "lama.cacheWrite", "lama.cacheWriteHour"] as const
+                  }
+                >
+                  {(field, i) => (
+                    <Show when={i() < 4 || prices()?.[i()] != null}>
+                      <div>
+                        <dt>{t(field)}</dt>
+                        <dd>{usd(prices()?.[i()])}</dd>
+                      </div>
+                    </Show>
+                  )}
+                </For>
+              </dl>
+              <Show when={rates()?.minimum_rub?.[alias()]}>
+                {(minimum) => <p>{t("lama.routes.minimum", { amount: amount(minimum()) })}</p>}
+              </Show>
+            </Show>
             <div class="heading">
               {t("lama.routes.availability", { id: draft.common ? t("lama.routes.common") : label(draft.selected) })}
-              <div class="scope">
-                <button aria-pressed={draft.common} onClick={() => set("common", true)}>
-                  {t("lama.routes.common")}
-                </button>
-                <button aria-pressed={!draft.common} onClick={() => set("common", false)}>
-                  {label(draft.selected)}
-                </button>
-              </div>
+              <Show when={!direct}>
+                <div class="scope">
+                  <button aria-pressed={draft.common} onClick={() => set("common", true)}>
+                    {t("lama.routes.common")}
+                  </button>
+                  <button aria-pressed={!draft.common} onClick={() => set("common", false)}>
+                    {label(draft.selected)}
+                  </button>
+                </div>
+              </Show>
             </div>
             <div class="periods">
               <For each={durations}>
@@ -528,7 +547,7 @@ function RouteDialog(props: {
                 : draft.copied
                   ? "lama.routes.copied"
                   : !multiple
-                    ? t("lama.routes.unit")
+                    ? "lama.routes.single"
                     : props.writable
                       ? "lama.routes.device"
                       : "lama.routes.readonly",
