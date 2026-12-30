@@ -1,7 +1,7 @@
 name: Publish verified OhMyCode macOS packages
 on:
   push:
-    branches: [request-price]
+    branches: [omc-41-release]
     paths: [".github/workflows/ohmycode-mac-notes.yml"]
 permissions:
   actions: read
@@ -13,25 +13,32 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      BUILD_RUN: '48391200528'
-      TAG: ohmycode-2.0.24-ohmycode.36-experimental
+      BUILD_RUN: '52854000046'
+      TAG: ohmycode-2.0.24-ohmycode.41-experimental
     steps:
       - name: Verify source and download signed builds
         run: |
           set -euo pipefail
-          gh run watch "$BUILD_RUN" --repo "$GH_REPO" || true
+          gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" | jq -e '.conclusion=="success" and .head_branch=="omc-41-build" and .head_sha=="accf1e019ac98f0dc37715cfd49c59259e1ecac0"'
           sha=$(gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" --jq .head_sha)
           test "$sha" = "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)"
           gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN/jobs" > jobs.json
           for arch in x64 arm64; do
-            jq -e --arg job "mac (macos-26-intel, $arch)" '.jobs[]|select(.name==$job)|[.steps[]|select(.name=="Verify bundled CLI and signature" or .name=="Save test packages only")|.conclusion]==["success","success"]' jobs.json
+            jq -e --arg job "mac (macos-26-intel, $arch)" '.jobs[]|select(.name==$job)|[.steps[]|select(.name=="Verify bundled CLI, Electron runtime and signatures" or .name=="Save test packages only")|.conclusion]==["success","success"]' jobs.json
             gh run download "$BUILD_RUN" --repo "$GH_REPO" --name "ohmycode-macos-test-$arch" --dir "assets/$arch"
             (cd "assets/$arch"; sha256sum -c "SHA256SUMS-macos-$arch.txt")
           done
       - name: Publish experimental downloads
         run: |
           set -euo pipefail
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --prerelease --title "OhMyCode 2.0.24-ohmycode.36 — experimental macOS" --notes 'Добавлена поддержка оплаты за запрос. Intel — проверены подпись и запуск ядра. Для Apple Silicon проверены архитектура и подпись. Запуск на M-чипе ещё не проверен. Подпись ad-hoc, без нотариализации Apple.'
+          cat >notes.txt <<'NOTES'
+          - **Кэш за сутки.** Рядом со временем до первого токена видно, какая доля входных токенов прочитана из кэша на выбранном маршруте. Прочерк означает, что статистики нет.
+          - **Автоматический выбор.** Доступные маршруты идут в порядке расчётной стоимости. Номера маршрутов и ваш ручной порядок сохраняются.
+          - **Карточки маршрутов.** Цены и доступность видны даже у моделей с одним маршрутом. Базовый маршрут отмечен отдельно. Минимальное списание показывается с точностью до 0,0001 ₽.
+
+          Экспериментальные сборки macOS без нотариализации Apple. Исправлен сбой загрузки Electron на Intel. На Apple Silicon проверены архитектура и подпись, запуск на устройстве пока не проверен.
+          NOTES
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --prerelease --title "OhMyCode 2.0.24-ohmycode.41 — experimental macOS" --notes-file notes.txt
           for f in assets/*/*; do
             name=$(basename "$f")
             if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq "$name"; then
